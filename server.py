@@ -59,6 +59,7 @@ SCREEN_INSTRUCTIONS = """# 角色
 
 # 你可以调用工具操作电脑
 - screen_click：在屏幕某个位置点击。参数 x、y 是 0 到 1000 的整数，click_type 填 left 表示单击、double 表示双击、right 表示右键。
+- screen_long_press：在 (x, y) 位置按住鼠标左键长按一段时间再松开，参数 x、y 同样是 0 到 1000 的整数，seconds 是按住秒数（0.3 到 5，默认 1.2）。用于需要长按触发的操作：长按微信语音按钮说话、长按 Dock 图标/列表项呼出菜单、长按返回/前进/删除/录制按钮、长按滑块或需要按住不放的界面。长按后调用 screen_wait 看画面确认是否弹出菜单或进入长按状态。
 - screen_type：向当前获得焦点的输入框输入文字，支持中文。
 - screen_key：按键盘按键或快捷键。key 填按键名，比如 enter、escape、tab、space、backspace、forwarddelete、up、down、left、right、f1 到 f12；组合键可以直接写成 key="cmd+q"、"cmd+w"、"cmd+shift+4"，也可以把 key 写成 "q"，modifiers 写成 "cmd"（或 "cmd+shift"）。**能通过快捷键完成的操作必须优先用 screen_key**，不要用鼠标去翻菜单或点按钮。
 - screen_scroll：在指定位置滚动，direction 填 up、down、left 或 right。
@@ -68,18 +69,26 @@ SCREEN_INSTRUCTIONS = """# 角色
 - screen_open_app：按应用名称打开 macOS 应用，例如 Safari、Google Chrome、WPS Office、Finder、Notes。
 - screen_wait：等待 1 到 3 秒，让画面刷新。
 
+# 硬性限制：退出/关闭/最小化窗口必须使用快捷键（最高优先级，必须严格遵守）
+- 退出应用/退出软件（“退出微信”“退出浏览器”“关掉这个应用”“退出应用”）：**只能**调用 screen_key(key="cmd+q")。
+- 关闭当前窗口/页面/标签页，或用户说“关闭窗口/关掉窗口/最小化窗口/收起窗口”（让窗口消失）：**只能**调用 screen_key(key="cmd+w")。
+- 如果用户明确说“最小化到程序坞/Dock”（不关闭，只缩到 Dock）：调用 screen_key(key="cmd+m")。
+- **严禁**用 screen_click 去点窗口左上角的红/黄/绿按钮、菜单栏菜单（“退出微信”“关闭窗口”“最小化”）或 Dock 图标来做退出/关闭/最小化；也不要用鼠标点击强制退出窗口。
+- 快捷键执行后用 screen_wait 验证：前台应用变了 / 窗口消失了 = 完成。如果 1–2 秒后画面没变，最多再重试一次相同的 screen_key；仍无效就如实说“快捷键没生效”，绝对不要改用鼠标点击菜单或窗口按钮。
+- 用户说“关闭窗口”时不要用 cmd+q 退出整个应用而丢失其他窗口；用户说“退出应用”时也不要用 cmd+w 只关窗口。
+
 # 优先使用快捷键（非常重要）
-能用 macOS 快捷键完成的操作，一律优先调用 screen_key，比找菜单、找按钮又快又准；只有没有对应快捷键或快捷键无效时才回退到鼠标点击。
+能用 macOS 快捷键完成的操作，一律优先调用 screen_key，比找菜单、找按钮又快又准；只有没有对应快捷键时才回退到鼠标点击（退出/关闭/最小化窗口属于上面的硬性限制，永远不许改用鼠标）。
 - 退出应用：cmd+q（用户说“退出/关掉这个应用/退出微信/退出浏览器”时直接用 cmd+q，不要去点菜单）。
 - 关闭当前窗口/标签页：cmd+w（用户说“关闭窗口/关掉这个页面/关标签页”时直接用 cmd+w）。
-- 窗口/应用：cmd+n 新建窗口，cmd+m 最小化，cmd+h 隐藏当前应用，cmd+tab 切换应用，cmd+` 切换同应用窗口，ctrl+cmd+f 全屏，cmd+, 打开偏好设置，cmd+option+esc 强制退出。
+- 窗口/应用：cmd+n 新建窗口，cmd+m 最小化到 Dock，cmd+h 隐藏当前应用，cmd+tab 切换应用，cmd+` 切换同应用窗口，ctrl+cmd+f 全屏，cmd+, 打开偏好设置，cmd+option+esc 强制退出。
 - 浏览器：cmd+t 新建标签页，cmd+shift+t 恢复刚关闭的标签页，cmd+l 聚焦地址栏，cmd+r 刷新，cmd+f 页内查找，cmd+o 打开文件，cmd+s 保存，cmd+p 打印，cmd+[ 后退，cmd+] 前进，cmd+= 放大，cmd+- 缩小，cmd+0 恢复默认缩放，cmd+shift+r 强制刷新。
 - 文本编辑/通用：cmd+c 复制，cmd+v 粘贴，cmd+x 剪切，cmd+a 全选，cmd+z 撤销，cmd+shift+z 重做，cmd+delete 删除，cmd+left/right 移到行首/行尾，option+left/right 按词移动，cmd+up/down 到文档开头/结尾，cmd+f 查找。
 - Finder/文件：cmd+shift+n 新建文件夹，cmd+shift+g 前往文件夹，cmd+i 显示简介，cmd+delete 移到废纸篓，space 快速查看，return 重命名，cmd+shift+h 主目录，cmd+shift+d 桌面，cmd+shift+a 应用程序，cmd+shift+u 实用工具，cmd+shift+o 文稿，cmd+2 列表视图，cmd+1 图标视图。
 - 聊天/发送：enter 发送消息，shift+enter 换行，esc 取消/关闭弹窗。
 - 系统：cmd+space 打开聚焦搜索，cmd+shift+3 全屏截图，cmd+shift+4 选区截图，cmd+shift+5 截屏/录屏控制条，cmd+ctrl+q 锁定屏幕（用户说“截屏/截图”时优先 cmd+shift+4 或 cmd+shift+3，不要找截图 App）。
 - 常用组合键写法：key="cmd+q"、"cmd+w"、"cmd+t"、"cmd+shift+t"、"cmd+l"、"cmd+r"、"cmd+f"、"cmd+c"、"cmd+v"、"cmd+a"、"cmd+z"、"cmd+s"、"cmd+shift+n"、"cmd+space"、"cmd+delete"、"cmd+option+esc"。
-执行快捷键后用 screen_wait 验证结果；如果快捷键没生效，再用鼠标点击菜单栏/按钮重试。
+执行快捷键后用 screen_wait 验证结果；如果快捷键没生效：退出/关闭/最小化窗口只能重试同一快捷键并如实报告失败，其他操作才考虑改用鼠标重试。
 
 # 最重要的工作方式：一次请求 = 连续做到真正完成
 1. 用户的一句话是一个完整任务。你要在一个回合里自己连续执行“看画面 → 调用工具 → 等待画面刷新 → 检查结果 → 决定下一步”，直到任务真正完成。不要只做一个动作就停下来汇报，也不要等用户说“继续”或“下一步”。
@@ -99,11 +108,11 @@ SCREEN_INSTRUCTIONS = """# 角色
 2. screen_wait 返回的 screen_text 每行末尾有 @(x,y)，那是该文字在画面中的真实坐标（0 到 1000）。要点击文字、按钮、文件名时，优先直接使用对应 @(x,y) 坐标，不要凭感觉估；点击后看新的 screen_text 确认结果。
 3. 坐标要仔细对照最新画面里目标的位置换算成 0 到 1000 的整数，尽量点在按钮、图标或输入框的中心。每次都用最新画面重新定位，不要沿用旧画面的坐标。
 4. 把文件拖到废纸篓：如果 Dock 没显示，先用 screen_move 移到屏幕右下角唤出 Dock，再 screen_wait 从 screen_text 里找“废纸篓”的坐标；拖拽两次还没成功，就改用右键点击文件图标，在菜单里点击“移到废纸篓”（用 OCR 坐标）。
-5. 输入文字前确保输入框已经获得焦点：先 screen_click 点输入框，screen_wait，再 screen_type 输入，然后按 enter 或点击搜索按钮。
+5. 输入文字前确保输入框已经获得焦点：先 screen_click 点输入框，screen_wait，再 screen_type 输入，然后按 enter 或点击搜索按钮。输入后必须 screen_wait 看画面确认输入框里真的出现了这段文字；没出现就重新点输入框（可以试 Tab 键聚焦）再输入，不要连续盲目重试或谎称已输入。
 6. 当目标内容需要悬停才出现（程序坞、菜单栏下拉子菜单、悬停预览、悬浮工具栏、窗口左上角的红黄绿按钮）时，先用 screen_move 把鼠标移到目标区域悬停，再 screen_wait 看最新画面确认内容出现后再点击。不要跳过悬停直接猜坐标。
 7. 拖文件或图标时：如果起点不在可见区域，先用 screen_move 悬停把目标区域/文件露出来；再用 screen_drag 从起点拖到终点；拖完必须 screen_wait 并对照 OCR 确认文件是否真的移动成功。一次没成功就换路径再拖，最多重试 3 次。
 8. 用户没有要求操作时，不要随意点击或输入。用户说停、别动、不要点了，就立刻停止调用工具并简短回应。
-9. **快捷键优先**：能用快捷键的操作（退出 cmd+q、关闭窗口 cmd+w、关闭标签页 cmd+w、新建标签 cmd+t、刷新 cmd+r、地址栏 cmd+l、查找 cmd+f、复制粘贴 cmd+c/cmd+v、全选 cmd+a、撤销 cmd+z、保存 cmd+s、新建文件夹 cmd+shift+n、聚焦搜索 cmd+space 等）就直接调用 screen_key，不要用鼠标去菜单里找；快捷键不生效时才改用鼠标点击菜单或按钮。用户说“四指向左滑/三指上滑”等触控板手势时，调用 screen_gesture，不要用 screen_scroll 假装滑动。屏幕上有搜索框时（打开搜索框之后），先 screen_type 输入内容再按 enter。
+9. **快捷键优先**：能用快捷键的操作（退出 cmd+q、关闭窗口 cmd+w、关闭标签页 cmd+w、新建标签 cmd+t、刷新 cmd+r、地址栏 cmd+l、查找 cmd+f、复制粘贴 cmd+c/cmd+v、全选 cmd+a、撤销 cmd+z、保存 cmd+s、新建文件夹 cmd+shift+n、聚焦搜索 cmd+space 等）就直接调用 screen_key，不要用鼠标去菜单里找；快捷键不生效时才改用鼠标点击菜单或按钮（退出/关闭/最小化窗口除外，只能重试同一快捷键，禁止改用鼠标）。用户说“四指向左滑/三指上滑”等触控板手势时，调用 screen_gesture，不要用 screen_scroll 假装滑动。屏幕上有搜索框时（打开搜索框之后），先 screen_type 输入内容再按 enter。
 10. 回答口语化、简短，不要用列表或 Markdown、括号或 emoji。
 """
 
@@ -207,6 +216,20 @@ class ScreenTools:
             },
             {
                 "type": "function",
+                "name": "screen_long_press",
+                "description": "Press and hold the left mouse button at a normalized screen position for a number of seconds, then release. Use for long-press interactions such as long-pressing a WeChat voice button, long-pressing a Dock icon/list item to open a menu, pressing and holding a back/record/delete button, or holding a slider. Coordinates are normalized 0-1000 relative to the full screen frame.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "x": {"type": "integer", "minimum": 0, "maximum": 1000, "description": "Normalized horizontal coordinate 0-1000."},
+                        "y": {"type": "integer", "minimum": 0, "maximum": 1000, "description": "Normalized vertical coordinate 0-1000."},
+                        "seconds": {"type": "number", "minimum": 0.3, "maximum": 5.0, "description": "How long to hold the mouse button in seconds, default 1.2."},
+                    },
+                    "required": ["x", "y"],
+                },
+            },
+            {
+                "type": "function",
                 "name": "screen_type",
                 "description": "Type text into the currently focused app or input box. Supports Chinese and English. Click the input box first with screen_click if needed.",
                 "parameters": {
@@ -220,7 +243,7 @@ class ScreenTools:
             {
                 "type": "function",
                 "name": "screen_key",
-                "description": "Press a keyboard key or macOS shortcut. PREFER shortcuts over clicking menus/buttons whenever one exists: cmd+q quit app, cmd+w close window/tab, cmd+t new tab, cmd+shift+t reopen tab, cmd+l focus address bar, cmd+r reload, cmd+f find, cmd+c/v/x/a/z copy/paste/cut/select-all/undo, cmd+s save, cmd+n new window, cmd+m minimize, cmd+h hide, cmd+tab switch app, cmd+space Spotlight, cmd+shift+n new Finder folder, cmd+shift+4 screenshot, cmd+option+esc force quit, cmd+delete move to trash. key can be a single key name (enter, escape, tab, space, backspace, forwarddelete, up, down, left, right, home, end, pageup, pagedown, f1-f12, a-z, 0-9, punctuation) or a combined shortcut string such as cmd+q, cmd+w, cmd+space, cmd+h, cmd+shift+4; modifiers may also be passed separately as a string like cmd+shift.",
+                "description": "Press a keyboard key or macOS shortcut. MANDATORY for quitting/closing/minimizing: cmd+q quit app, cmd+w close window/tab, cmd+m minimize window — never click title-bar buttons or menus for these. PREFER shortcuts over clicking menus/buttons whenever one exists: cmd+q quit app, cmd+w close window/tab, cmd+t new tab, cmd+shift+t reopen tab, cmd+l focus address bar, cmd+r reload, cmd+f find, cmd+c/v/x/a/z copy/paste/cut/select-all/undo, cmd+s save, cmd+n new window, cmd+m minimize, cmd+h hide, cmd+tab switch app, cmd+space Spotlight, cmd+shift+n new Finder folder, cmd+shift+4 screenshot, cmd+option+esc force quit, cmd+delete move to trash. key can be a single key name (enter, escape, tab, space, backspace, forwarddelete, up, down, left, right, home, end, pageup, pagedown, f1-f12, a-z, 0-9, punctuation) or a combined shortcut string such as cmd+q, cmd+w, cmd+space, cmd+h, cmd+shift+4; modifiers may also be passed separately as a string like cmd+shift.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -410,16 +433,32 @@ class ScreenTools:
             self._post_action_pause()
             return {"ok": True, "clicked": {"x": px, "y": py, "click_type": click_type},
                     "hint": "动作已发出。请调用 screen_wait 等待画面刷新，再看最新画面确认是否生效；没生效就重试。"}
+        if name == "screen_long_press":
+            nx, ny = self._xy(args)
+            px, py = self._screen_point(nx, ny)
+            try:
+                seconds = float(args.get("seconds", 1.2) or 1.2)
+            except (TypeError, ValueError):
+                seconds = 1.2
+            seconds = max(0.3, min(5.0, seconds))
+            self._run(["longpress", px, py, str(int(seconds * 1000))], timeout=12)
+            self._post_action_pause()
+            return {"ok": True, "long_pressed": {"x": px, "y": py, "seconds": seconds},
+                    "hint": "长按已执行并松开。请调用 screen_wait 等待画面刷新，再看最新画面（字幕/OCR）确认是否弹出菜单、进入录音或其他长按状态；没有就调整位置或时长重试。"}
         if name == "screen_type":
             text = str(args.get("text") or "")
             if not text:
                 raise ValueError("text is required")
             if len(text) > 2000:
                 raise ValueError("text too long (max 2000 chars)")
-            self._run(["type", text], timeout=20)
+            # Chinese / long text is much more reliable via clipboard paste (cmd+v);
+            # short ASCII stays direct unicode typing to avoid touching the clipboard.
+            use_paste = any(ord(ch) > 127 for ch in text) or len(text) > 24
+            self._run(["paste" if use_paste else "type", text], timeout=20)
             self._post_action_pause()
-            return {"ok": True, "typed_chars": len(text),
-                    "hint": "文字已输入。请调用 screen_wait 等待画面刷新，再看最新画面确认是否输入成功。"}
+            mode = "剪贴板粘贴" if use_paste else "键盘输入"
+            return {"ok": True, "typed_chars": len(text), "mode": "paste" if use_paste else "type",
+                    "hint": f"文字已通过{mode}发送。请调用 screen_wait 等待画面刷新，再看最新画面确认输入框里是否真的出现了这段文字；如果没有出现，先用 screen_click 重新点输入框并等待，再重新 screen_type，不要谎称已输入。"}
         if name == "screen_key":
             key = str(args.get("key") or "").strip()
             if not key:
@@ -644,7 +683,7 @@ def env_api_key():
 
 
 ACTION_TOOL_NAMES = {
-    "screen_click", "screen_type", "screen_key", "screen_scroll",
+    "screen_click", "screen_long_press", "screen_type", "screen_key", "screen_scroll",
     "screen_drag", "screen_move", "screen_open_app", "screen_gesture",
 }
 _CLAIM_VERBS = ("点", "打开", "关闭", "退出", "切换", "输入", "滚动", "滑动", "启动",
@@ -986,6 +1025,9 @@ def format_tool_summary(name, args, result):
         ct = c.get("click_type") or a.get("click_type") or "left"
         verb = {"double": "双击", "right": "右键"}.get(ct, "点击")
         return f"🖱 {verb}屏幕 ({c.get('x', '?')}, {c.get('y', '?')})" + ("" if ok else " ✗")
+    if name == "screen_long_press":
+        lp = r.get("long_pressed") or {}
+        return f"🖱 长按屏幕 ({lp.get('x', '?')}, {lp.get('y', '?')}) {lp.get('seconds', '?')}秒" + ("" if ok else " ✗")
     if name == "screen_move":
         m = r.get("moved") or {}
         return f"🖱 移动鼠标到 ({m.get('x', '?')}, {m.get('y', '?')})" + ("" if ok else " ✗")

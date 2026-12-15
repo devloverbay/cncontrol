@@ -15,6 +15,7 @@ swiftc -O -swift-version 5 -parse-as-library \
   -target "$TARGET" \
   tools/app.swift \
   tools/voiceprint.swift \
+  tools/audio_io.swift \
   -o "$APP/Contents/MacOS/DoubaoCall" \
   -framework AppKit \
   -framework AVFoundation \
@@ -24,7 +25,8 @@ swiftc -O -swift-version 5 -parse-as-library \
   -framework ImageIO \
   -framework UniformTypeIdentifiers \
   -framework CoreML \
-  -framework Accelerate
+  -framework Accelerate \
+  -framework AudioToolbox
 
 if [[ ! -x bin/skyctl ]] || [[ tools/skyctl.swift -nt bin/skyctl ]]; then
   echo "==> Building skyctl"

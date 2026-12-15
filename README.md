@@ -42,8 +42,9 @@
 | 工具 | 作用 |
 | --- | --- |
 | `screen_click {x, y, button?, count?}` | 在归一化坐标 (0–1000) 处单击/双击/右键 |
-| `screen_type {text}` | 向当前焦点输入文字（支持中文，Unicode 直输） |
-| `screen_key {key, modifiers?}` | 按键/快捷键，如 `enter`、`escape`、`cmd+q`、`cmd+w`、`cmd+t`、`cmd+l`、`cmd+space`、`cmd+c`；提示词要求**优先使用快捷键**（退出 `cmd+q`、关闭窗口 `cmd+w`、新建/关闭标签页、刷新、地址栏、复制粘贴保存等），快捷键无效再回退鼠标 |
+| `screen_long_press {x, y, seconds?}` | 在归一化坐标处按住左键长按 0.3–5 秒再松开（默认 1.2 秒），用于长按语音按钮、Dock 图标/列表项菜单等 |
+| `screen_type {text}` | 向当前焦点输入文字（中文/长文本自动用剪贴板粘贴，短英文直接键盘输入） |
+| `screen_key {key, modifiers?}` | 按键/快捷键，如 `enter`、`escape`、`cmd+q`、`cmd+w`、`cmd+t`、`cmd+l`、`cmd+space`、`cmd+c`；提示词要求**优先使用快捷键**；其中退出应用 `cmd+q`、关闭窗口/标签页 `cmd+w`、最小化到程序坞 `cmd+m` 是**硬性限制**：禁止用鼠标点窗口左上角红/黄/绿按钮或菜单项完成退出/关闭/最小化，快捷键无效只能重试或如实报告 |
 | `screen_scroll {x, y, direction, amount?}` | 在指定位置上下左右滚动 |
 | `screen_move {x, y, dwell_seconds?}` | 把鼠标缓慢移动到目标并悬停 1–3 秒不点击；用于自动隐藏 Dock、菜单栏/子菜单、悬停预览、拖文件前悬停 |
 | `screen_drag {x1, y1, x2, y2}` | 按下 → 小步缓慢拖动 → 在目标处停顿 → 松开；用于拖文件/图标/文件夹、拖放、选字、拖滑块/窗口 |
@@ -103,8 +104,8 @@
 - 工作方式：
   - 声纹锁开启后，每次说话缓存约 1–2 秒有效语音做声纹比对（余弦相似度阈值约 0.35），通过才把整段语音发给豆包；
     未通过时按 20 ms 静音帧占位，豆包听不到非机主的内容，悬浮球提示「未识别到机主，已静音」。
-  - 说话中每 1.5 秒左右会滚动复核；停顿超过约 0.45 秒、或豆包开始说话时会重新上锁，下一句话需要再次验证。
-  - 豆包播报期间 App 会自动抑制麦克风（半双工，防止豆包听到自己的声音）；建议戴耳机，若想边播报边打断可关闭语音播报或等豆包说完。
+  - 说话中每 1.5 秒左右会滚动复核；停顿超过约 0.45 秒会重新上锁，下一句话需要再次验证。
+  - 开启声纹锁后，打断前的语音需要先通过声纹验证（约 0.8–2 秒），所以打断响应会比关闭声纹锁时慢一些；关闭声纹锁时为系统 AEC 全双工打断。
   - 录入、验证、阈值结果都会写入 `~/Library/Logs/DoubaoCall.log`（如 `voiceprint verified cos=0.78`）。
 - 说明：声纹属于生物特征，适合作为“防误唤醒/只让机主使用”的便利锁，不建议作为高安全等级的唯一认证；
   环境嘈杂或感冒变声时可能误拒，可重新录入或暂时关闭声纹锁。
@@ -136,13 +137,14 @@
 | --- | --- |
 | `tools/app.swift` | 原生 macOS App 源码（菜单栏、悬浮豆包球、屏幕/麦克风采集、播放、声纹锁 UI、控制逻辑） |
 | `tools/voiceprint.swift` | 声纹特征提取（Fbank + CoreML ECAPA）与实时门控 VoiceprintGate |
-| `tools/make_icon.swift` | App 图标生成脚本（`assets/AppIcon.icns`） |
+| `tools/audio_io.swift` | 基于 VoiceProcessingIO 的全双工音频输入输出（48k 采集/AEC + 播放） |
 | `tools/skyctl.swift` | macOS 鼠标/键盘/屏幕信息小工具源码 |
 | `bin/skyctl` | 编译好的工具（`swiftc -O tools/skyctl.swift -o bin/skyctl`） |
 | `server.py` | 本地无页面 API 服务：豆包 WebSocket 代理、工具声明与执行调度、OCR、自动续跑 |
 | `build_app.sh` | 构建 `dist/DoubaoCall.app`（打包 `server.py`、`bin/skyctl`、图标并 ad-hoc 签名） |
 | `start.sh` | 按需构建并启动 App |
-| `assets/AppIcon.icns` | App 图标 |
+| `assets/AppIcon.icns` | App 图标（由 `assets/AppIcon-source.png` 生成） |
+| `assets/AppIcon-source.png` | App 图标源图（渐变轨道机器人标志） |
 | `assets/EcapaEmbedding.mlmodelc` | 声纹模型（CoreML，来自 SpeechBrain `spkrec-ecapa-voxceleb`） |
 | `assets/voiceprint_fbank.bin` | 声纹 Fbank 预处理用 Hamming 窗与 mel 滤波器矩阵 |
 | `assets/VOICEPRINT_MODEL_NOTICE.txt` | 声纹模型来源与 Apache-2.0 许可说明 |

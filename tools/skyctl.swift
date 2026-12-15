@@ -113,6 +113,17 @@ case "click":
     }
     emit(["ok": true, "mode": mode, "x": point.x, "y": point.y])
 
+case "longpress":
+    ensureTrusted()
+    let point = CGPoint(x: doubleArg(2, "x"), y: doubleArg(3, "y"))
+    let ms = args.count > 4 ? max(300, min(5000, Int(args[4]) ?? 1200)) : 1200
+    moveCursor(point)
+    usleep(110_000)
+    mousePost(.leftMouseDown, point, .left, clickState: 1)
+    usleep(useconds_t(ms * 1000))
+    mousePost(.leftMouseUp, point, .left, clickState: 1)
+    emit(["ok": true, "x": point.x, "y": point.y, "hold_ms": ms])
+
 case "scroll":
     ensureTrusted()
     let point = CGPoint(x: doubleArg(2, "x"), y: doubleArg(3, "y"))
@@ -190,7 +201,7 @@ case "type":
     let units = Array(text.utf16)
     var index = 0
     while index < units.count {
-        let end = min(index + 18, units.count)
+        let end = min(index + 6, units.count)
         let chunk = Array(units[index..<end])
         for isDown in [true, false] {
             guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: isDown) else { continue }
@@ -198,12 +209,38 @@ case "type":
                 event.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: buffer.baseAddress!)
             }
             event.post(tap: .cghidEventTap)
-            usleep(6_000)
+            usleep(9_000)
         }
         index = end
-        usleep(4_000)
+        usleep(8_000)
     }
-    emit(["ok": true, "chars": text.count])
+    emit(["ok": true, "chars": text.count, "mode": "type"])
+
+case "paste":
+    ensureTrusted()
+    guard args.count > 2, !args[2].isEmpty else { fail("text is required") }
+    let text = args[2]
+    let pb = NSPasteboard.general
+    // Snapshot the plain-text clipboard so we can restore it after pasting.
+    let savedString = pb.string(forType: .string)
+    pb.clearContents()
+    pb.setString(text, forType: .string)
+    let vCode: CGKeyCode = 9 // 'v'
+    if let down = CGEvent(keyboardEventSource: nil, virtualKey: vCode, keyDown: true) {
+        down.flags = .maskCommand
+        down.post(tap: .cghidEventTap)
+    }
+    usleep(35_000)
+    if let up = CGEvent(keyboardEventSource: nil, virtualKey: vCode, keyDown: false) {
+        up.flags = .maskCommand
+        up.post(tap: .cghidEventTap)
+    }
+    usleep(650_000)
+    if let saved = savedString {
+        pb.clearContents()
+        pb.setString(saved, forType: .string)
+    }
+    emit(["ok": true, "chars": text.count, "mode": "paste"])
 
 case "key":
     ensureTrusted()

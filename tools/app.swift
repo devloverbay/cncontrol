@@ -350,61 +350,47 @@ final class Backend {
 // MARK: - Audio playback
 
 final class PcmPlayer {
-    private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
-    private let format: AVAudioFormat
+    private let audioIO: VoiceAudioIO
     private var scheduledEnd: TimeInterval = 0
+    private var lastSample: Float = 0
 
-    /// True while any scheduled assistant audio is still audible (with a small tail margin).
+    init(audioIO: VoiceAudioIO) {
+        self.audioIO = audioIO
+    }
+
+    /// True while any queued assistant audio is still expected to be audible.
     var isAudiblyPlaying: Bool {
-        ProcessInfo.processInfo.systemUptime < scheduledEnd + 0.18
-    }
-
-    init() {
-        format = AVAudioFormat(commonFormat: .pcmFormatFloat32,
-                               sampleRate: 24000,
-                               channels: 1,
-                               interleaved: false)!
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: format)
-        engine.prepare()
-    }
-
-    private func ensureRunning() {
-        if !engine.isRunning {
-            do {
-                try engine.start()
-            } catch {
-                AppLog.log("playback engine start failed: \(error)")
-            }
-        }
-        if !player.isPlaying {
-            player.play()
-        }
+        ProcessInfo.processInfo.systemUptime < scheduledEnd + 0.12
     }
 
     func play(base64: String) {
         guard let data = Data(base64Encoded: base64), data.count >= 2 else { return }
         let count = data.count / 2
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)) else { return }
-        buffer.frameLength = AVAudioFrameCount(count)
-        guard let channel = buffer.floatChannelData?[0] else { return }
+        let duration = Double(count) / 24000.0
+        var upsampled = [Float]()
+        upsampled.reserveCapacity(count * 2)
+        var prev = lastSample
         data.withUnsafeBytes { raw in
             for i in 0..<count {
                 let sample = raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self)
-                channel[i] = Float(Int16(littleEndian: sample)) / 32768.0
+                let cur = Float(Int16(littleEndian: sample)) / 32768.0
+                // Linear 2x upsample: 24 kHz assistant audio -> 48 kHz VPIO output.
+                upsampled.append((prev + cur) * 0.5)
+                upsampled.append(cur)
+                prev = cur
             }
         }
-        ensureRunning()
+        lastSample = prev
+        audioIO.enqueueOutput(upsampled)
         let now = ProcessInfo.processInfo.systemUptime
-        let start = max(now, scheduledEnd)
-        scheduledEnd = start + Double(count) / 24000.0
-        player.scheduleBuffer(buffer, completionHandler: nil)
+        let startTime = max(now, scheduledEnd)
+        scheduledEnd = startTime + duration
     }
 
     func stop() {
-        player.stop()
+        audioIO.clearOutput()
         scheduledEnd = 0
+        lastSample = 0
     }
 }
 
@@ -431,14 +417,13 @@ func makeMonoFloatBuffer(from buffer: AVAudioPCMBuffer, format: AVAudioFormat) -
 // MARK: - Media capture (mic + screen)
 
 final class MediaController {
-    // --- microphone ---
-    private var audioEngine: AVAudioEngine?
-    private var converter: AVAudioConverter?
-    private var tapInstalled = false
+    // --- microphone / full-duplex audio IO ---
+    private let audioIO: VoiceAudioIO
     private let pcmLock = NSLock()
     private var pcmBuffer = Data()
     private var _muted = false
-    private var _assistantSuppressed = false
+    private var decimatorAcc: Float = 0
+    private var decimatorCount = 0
     var isMuted: Bool {
         get {
             pcmLock.lock()
@@ -448,23 +433,17 @@ final class MediaController {
         set {
             pcmLock.lock()
             _muted = newValue
-            if newValue { pcmBuffer.removeAll(keepingCapacity: true) }
+            if newValue {
+                pcmBuffer.removeAll(keepingCapacity: true)
+                decimatorAcc = 0
+                decimatorCount = 0
+            }
             pcmLock.unlock()
         }
     }
-    var isAssistantSuppressed: Bool {
-        get {
-            pcmLock.lock()
-            defer { pcmLock.unlock() }
-            return _assistantSuppressed
-        }
-        set {
-            pcmLock.lock()
-            _assistantSuppressed = newValue
-            // Drop anything captured while Doubao was talking (speaker echo) or during transitions.
-            pcmBuffer.removeAll(keepingCapacity: true)
-            pcmLock.unlock()
-        }
+
+    init(audioIO: VoiceAudioIO) {
+        self.audioIO = audioIO
     }
 
     // --- audio sending ---
@@ -507,69 +486,49 @@ final class MediaController {
     // MARK: microphone
 
     func startMic() throws {
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        do {
-            if !input.isVoiceProcessingEnabled {
-                try input.setVoiceProcessingEnabled(true)
-            }
-        } catch {
-            AppLog.log("voice processing/AEC unavailable: \(error.localizedDescription)")
-        }
-        let inputFormat = input.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
-            throw NSError(domain: "DoubaoCall", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "没有可用的麦克风输入设备"])
-        }
-        guard let outputFormat = AVAudioFormat(commonFormat: .pcmFormatInt16,
-                                               sampleRate: 16000,
-                                               channels: 1,
-                                               interleaved: true),
-              let monoInputFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32,
-                                                  sampleRate: inputFormat.sampleRate,
-                                                  channels: 1,
-                                                  interleaved: false),
-              let conv = AVAudioConverter(from: monoInputFormat, to: outputFormat) else {
-            throw NSError(domain: "DoubaoCall", code: 2,
-                          userInfo: [NSLocalizedDescriptionKey: "无法初始化麦克风音频转换器"])
-        }
-        AppLog.log("mic started: VP=\(input.isVoiceProcessingEnabled) channels=\(inputFormat.channelCount) rate=\(inputFormat.sampleRate)")
-        input.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) { [weak self] buffer, _ in
-            guard let self = self, !self.isMuted else { return }
-            guard let mono = makeMonoFloatBuffer(from: buffer, format: monoInputFormat) else { return }
-            let ratio = outputFormat.sampleRate / monoInputFormat.sampleRate
-            let capacity = AVAudioFrameCount(Double(mono.frameLength) * ratio) + 64
-            guard let out = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: capacity) else { return }
-            var error: NSError?
-            var provided = false
-            let status = conv.convert(to: out, error: &error) { _, outStatus in
-                if provided {
-                    outStatus.pointee = .noDataNow
-                    return nil
-                }
-                provided = true
-                outStatus.pointee = .haveData
-                return mono
-            }
-            if status == .error { return }
-            guard out.frameLength > 0, let ptr = out.int16ChannelData?[0] else { return }
-            let data = Data(bytes: ptr, count: Int(out.frameLength) * MemoryLayout<Int16>.size)
-            self.appendPcm(data)
-        }
-        engine.prepare()
-        try engine.start()
-        audioEngine = engine
-        converter = conv
-        tapInstalled = true
         pcmLock.lock()
         pcmBuffer.removeAll(keepingCapacity: true)
+        decimatorAcc = 0
+        decimatorCount = 0
         pcmLock.unlock()
+        audioIO.onInput = { [weak self] samples, count in
+            self?.handleInput48k(samples, count: count)
+        }
+        do {
+            try audioIO.start()
+        } catch {
+            audioIO.onInput = nil
+            throw error
+        }
+        AppLog.log("full-duplex audio started: VPIO 48000Hz mono, AEC enabled")
     }
 
-    private func appendPcm(_ data: Data) {
+    /// AudioUnit input callback (48 kHz mono float). Box-average 3 samples -> 16 kHz Int16.
+    private func handleInput48k(_ samples: UnsafePointer<Float>, count: Int) {
         pcmLock.lock()
-        if pcmBuffer.count < 96000 {
-            pcmBuffer.append(data)
+        if _muted {
+            pcmLock.unlock()
+            return
+        }
+        var out = [Int16]()
+        out.reserveCapacity(count / 3 + 1)
+        for i in 0..<count {
+            decimatorAcc += samples[i]
+            decimatorCount += 1
+            if decimatorCount == 3 {
+                let value = decimatorAcc / 3.0
+                let clamped = max(-1.0, min(1.0, value))
+                out.append(Int16(clamped * 32767.0))
+                decimatorAcc = 0
+                decimatorCount = 0
+            }
+        }
+        if !out.isEmpty && pcmBuffer.count < 96000 {
+            out.withUnsafeBufferPointer { buf in
+                if let base = buf.baseAddress {
+                    pcmBuffer.append(Data(bytes: base, count: buf.count * MemoryLayout<Int16>.size))
+                }
+            }
             if pcmBuffer.count > 96000 {
                 pcmBuffer.removeFirst(pcmBuffer.count - 96000)
             }
@@ -621,20 +580,14 @@ final class MediaController {
         sendStateLock.unlock()
 
         var outgoing: Data?
-        if isAssistantSuppressed {
-            // Half-duplex guard: while Doubao is speaking, never feed speaker output/echo back.
+        let (rawFrame, muted) = takeInputFrame()
+        if muted {
             voiceprintGate?.notifySilence()
-            outgoing = Data(count: 640)
+            outgoing = rawFrame
+        } else if let gate = voiceprintGate {
+            outgoing = gate.process(frame: rawFrame)
         } else {
-            let (rawFrame, muted) = takeInputFrame()
-            if muted {
-                voiceprintGate?.notifySilence()
-                outgoing = rawFrame
-            } else if let gate = voiceprintGate {
-                outgoing = gate.process(frame: rawFrame)
-            } else {
-                outgoing = rawFrame
-            }
+            outgoing = rawFrame
         }
         let audioData: Data
         if let out = outgoing, !out.isEmpty {
@@ -672,17 +625,12 @@ final class MediaController {
     }
 
     func stopMic() {
-        if let engine = audioEngine {
-            if tapInstalled {
-                engine.inputNode.removeTap(onBus: 0)
-                tapInstalled = false
-            }
-            engine.stop()
-        }
-        audioEngine = nil
-        converter = nil
+        audioIO.onInput = nil
+        audioIO.stop()
         pcmLock.lock()
         pcmBuffer.removeAll(keepingCapacity: true)
+        decimatorAcc = 0
+        decimatorCount = 0
         pcmLock.unlock()
     }
 
@@ -817,7 +765,6 @@ final class MediaController {
         stopMic()
         voiceprintGate?.disable()
         voiceprintGate = nil
-        isAssistantSuppressed = false
     }
 }
 
@@ -1714,8 +1661,9 @@ final class EnrollmentWindowController: NSObject, NSWindowDelegate {
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let backend = Backend()
-    private let media = MediaController()
-    private let player = PcmPlayer()
+    private let audioIO = VoiceAudioIO()
+    private lazy var media = MediaController(audioIO: audioIO)
+    private lazy var player = PcmPlayer(audioIO: audioIO)
     private let hud = FloatingHUD()
     private var statusItem: NSStatusItem!
     private var menu: NSMenu!
@@ -1740,9 +1688,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var voiceprintEnabled = false
     private var voiceprintEngine: VoiceprintEngine?
     private var enrollmentController: EnrollmentWindowController?
-    private var assistantResponseActive = false
-    private var lastAssistantAudioAt: TimeInterval = 0
-    private var suppressTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -2091,7 +2036,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                              timerText: "00:00"))
         hud.show()
         startCallTimer()
-        startSuppressionTimer()
         startEventStream(sid)
         media.startFrameLoop(sessionId: sid, baseURL: backend.baseURL)
         media.startAudioSending(sessionId: sid, baseURL: backend.baseURL) { [weak self] in
@@ -2111,38 +2055,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         RunLoop.main.add(t, forMode: .common)
         callTimer = t
-    }
-
-    private func startSuppressionTimer() {
-        suppressTimer?.invalidate()
-        assistantResponseActive = false
-        lastAssistantAudioAt = 0
-        media.isAssistantSuppressed = false
-        let t = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in
-            guard let self = self, self.active else { return }
-            let now = ProcessInfo.processInfo.systemUptime
-            // Safety: some responses never emit response.done; clear the hold once
-            // no audio is audible and no new audio chunks have arrived.
-            if self.assistantResponseActive && !self.player.isAudiblyPlaying {
-                if self.lastAssistantAudioAt == 0 || now - self.lastAssistantAudioAt > 0.6 {
-                    self.assistantResponseActive = false
-                }
-            }
-            let suppress = self.assistantResponseActive || self.player.isAudiblyPlaying
-            if self.media.isAssistantSuppressed != suppress {
-                self.media.isAssistantSuppressed = suppress
-            }
-        }
-        RunLoop.main.add(t, forMode: .common)
-        suppressTimer = t
-    }
-
-    private func stopSuppressionTimer() {
-        suppressTimer?.invalidate()
-        suppressTimer = nil
-        assistantResponseActive = false
-        lastAssistantAudioAt = 0
-        media.isAssistantSuppressed = false
     }
 
     private func fmtDuration(_ interval: TimeInterval) -> String {
@@ -2177,7 +2089,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         sessionId = nil
         callTimer?.invalidate()
         callTimer = nil
-        stopSuppressionTimer()
         eventStream?.stop()
         eventStream = nil
         media.stopAll()
@@ -2274,9 +2185,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             hud.state.action = "语音识别失败，请再说一次"
             hud.refresh()
         case "response.created":
-            assistantResponseActive = voiceEnabled
-            lastAssistantAudioAt = ProcessInfo.processInfo.systemUptime
-            if voiceEnabled { media.isAssistantSuppressed = true }
             hud.state.speaker = "assistant"
             hud.state.text = ""
             hud.state.action = ""
@@ -2301,29 +2209,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 hud.refresh()
             }
         case "response.output_audio.started":
-            if voiceEnabled {
-                assistantResponseActive = true
-                lastAssistantAudioAt = ProcessInfo.processInfo.systemUptime
-                media.isAssistantSuppressed = true
-            }
+            break
         case "response.output_audio.delta":
             let audio = (evt["audio"] as? String) ?? (evt["delta"] as? String) ?? ""
             if voiceEnabled && !audio.isEmpty {
-                lastAssistantAudioAt = ProcessInfo.processInfo.systemUptime
                 player.play(base64: audio)
             }
         case "response.output_audio.done":
-            assistantResponseActive = false
+            break
         case "response.canceled":
-            assistantResponseActive = false
-            lastAssistantAudioAt = 0
             player.stop()
             hud.state.status = "聆听中…"
             hud.state.kind = "listening"
             hud.refresh()
         case "response.done":
-            assistantResponseActive = false
-            lastAssistantAudioAt = 0
             hud.state.status = "聆听中…"
             hud.state.kind = "listening"
             hud.refresh()
@@ -2354,6 +2253,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let x = fmtNum(clicked["x"] ?? args["x"])
             let y = fmtNum(clicked["y"] ?? args["y"])
             return "🖱 \(verb)屏幕 (\(x), \(y))\(tick)\(bad)"
+        case "screen_long_press":
+            let lp = (result["long_pressed"] as? [String: Any]) ?? [:]
+            let x = fmtNum(lp["x"] ?? args["x"])
+            let y = fmtNum(lp["y"] ?? args["y"])
+            return "🖱 长按屏幕 (\(x), \(y))\(tick)\(bad)"
         case "screen_type":
             let t = (args["text"] as? String) ?? ""
             let short = t.count > 24 ? String(t.prefix(24)) + "…" : t
