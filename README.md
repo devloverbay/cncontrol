@@ -160,6 +160,15 @@
 | `assets/VOICEPRINT_MODEL_NOTICE.txt` | 声纹模型来源与 Apache-2.0 许可说明 |
 | `.env.example` | API Key 配置示例（可选，也可在 App 里设置） |
 
+## 开源许可
+
+本项目源码、构建脚本、文档和原创素材采用 **PolyForm Noncommercial License 1.0.0**（非商业许可），完整条款见 [LICENSE](LICENSE)。
+
+- 允许个人学习、研究、测试等非商业用途。
+- **未经作者书面授权，禁止任何商业用途**，包括但不限于商业产品集成、商业部署、付费服务、企业内部商业运营等。
+- 如需商用，请联系仓库作者获取商业授权。
+- 第三方组件例外：`assets/EcapaEmbedding.mlmodelc` 来自 SpeechBrain `spkrec-ecapa-voxceleb`，仍遵循 **Apache License 2.0**（详见 `assets/VOICEPRINT_MODEL_NOTICE.txt`）；上游模型许可证不因本项目许可而改变。
+
 ## 接口要点
 
 - 本地服务：仅监听 `127.0.0.1` 随机端口（由 App 启动），只提供 `/api/*` JSON / SSE 接口，不再提供网页
