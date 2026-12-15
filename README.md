@@ -1,5 +1,9 @@
 # cncontrol · 原生 macOS App
 
+<p align="center">
+  <img src="assets/readme/logo.png" alt="cncontrol logo" width="140">
+</p>
+
 一个独立的 macOS 菜单栏 App（`cncontrol.app`），通过语音对话让 cncontrol 实时看屏幕并操作你的电脑：
 
 - **屏幕共享 · 让 cncontrol 操作电脑**（Skydive 思路）：App 以 2 FPS 采集整个屏幕传给 cncontrol，cncontrol 边看边聊；
@@ -11,6 +15,10 @@
   本地 Python 服务（由 App 自动拉起）负责代理上游 WebSocket、执行工具、OCR 与自动续跑。
 
 只依赖系统自带的 Python 3 和一个随仓库附带的 Swift 小工具，不需要安装第三方 Python 包。
+
+## 界面预览
+
+![cncontrol 桌面预览](assets/readme/desktop.png)
 
 ## 使用
 
@@ -145,6 +153,8 @@
 | `start.sh` | 按需构建并启动 App |
 | `assets/AppIcon.icns` | App 图标（由 `assets/AppIcon-source.png` 生成） |
 | `assets/AppIcon-source.png` | App 图标源图（渐变轨道机器人标志） |
+| `assets/readme/logo.png` | README 顶部 Logo |
+| `assets/readme/desktop.png` | README 界面预览截图 |
 | `assets/EcapaEmbedding.mlmodelc` | 声纹模型（CoreML，来自 SpeechBrain `spkrec-ecapa-voxceleb`） |
 | `assets/voiceprint_fbank.bin` | 声纹 Fbank 预处理用 Hamming 窗与 mel 滤波器矩阵 |
 | `assets/VOICEPRINT_MODEL_NOTICE.txt` | 声纹模型来源与 Apache-2.0 许可说明 |
