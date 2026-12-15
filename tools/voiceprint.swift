@@ -245,7 +245,7 @@ final class VoiceprintGate {
     private let template: [Float]
     private let threshold: Float
     private let lock = NSLock()
-    private let verifyQueue = DispatchQueue(label: "doubao.voiceprint.verify", qos: .userInitiated)
+    private let verifyQueue = DispatchQueue(label: "cncontrol.voiceprint.verify", qos: .userInitiated)
 
     private var enabled = true
     private var token = 0

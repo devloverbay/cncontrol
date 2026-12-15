@@ -17,4 +17,4 @@ the SpeechBrain-compatible Hamming window and mel filterbank matrix bundled in
 `assets/voiceprint_fbank.bin`.
 
 Inference runs locally on-device with CoreML; no audio or embeddings are sent
-anywhere except the normal Doubao call audio when the speaker is verified.
+anywhere except the normal cncontrol call audio when the speaker is verified.

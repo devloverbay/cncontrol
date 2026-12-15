@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 构建（如有需要）并启动原生 macOS App「豆包通话」。
+# 构建（如有需要）并启动原生 macOS App「cncontrol」。
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP="dist/DoubaoCall.app"
-BIN="$APP/Contents/MacOS/DoubaoCall"
+APP="dist/cncontrol.app"
+BIN="$APP/Contents/MacOS/cncontrol"
 NEED_BUILD=0
 if [[ ! -x "$BIN" ]]; then
   NEED_BUILD=1

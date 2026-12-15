@@ -1,7 +1,7 @@
 // Unified full-duplex audio I/O using CoreAudio VoiceProcessingIO (VPIO).
 // A single AudioUnit handles microphone capture + speaker playback, giving the
 // system echo canceller a real reference signal so the user can talk over
-// Doubao's speech (barge-in) without Doubao hearing itself.
+// cncontrol's speech (barge-in) without cncontrol hearing itself.
 
 import AudioToolbox
 import Foundation
@@ -44,13 +44,13 @@ final class VoiceAudioIO {
             componentFlags: 0,
             componentFlagsMask: 0)
         guard let component = AudioComponentFindNext(nil, &desc) else {
-            throw NSError(domain: "DoubaoCall", code: 20,
+            throw NSError(domain: "cncontrol", code: 20,
                           userInfo: [NSLocalizedDescriptionKey: "找不到系统音频处理组件 VoiceProcessingIO"])
         }
         var instance: AudioUnit?
         var status = AudioComponentInstanceNew(component, &instance)
         guard status == noErr, let au = instance else {
-            throw NSError(domain: "DoubaoCall", code: 21,
+            throw NSError(domain: "cncontrol", code: 21,
                           userInfo: [NSLocalizedDescriptionKey: "创建音频组件失败：\(status)"])
         }
         unit = au
@@ -133,7 +133,7 @@ final class VoiceAudioIO {
     }
 
     private func audioError(_ message: String, _ status: OSStatus) -> NSError {
-        NSError(domain: "DoubaoCall", code: Int(status),
+        NSError(domain: "cncontrol", code: Int(status),
                 userInfo: [NSLocalizedDescriptionKey: "\(message)（\(status)）"])
     }
 

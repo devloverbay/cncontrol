@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Doubao SeedRealtime 1.0 video-call demo server (stdlib only).
+"""cncontrol SeedRealtime 1.0 backend server (stdlib only).
 
-- Local API backend for the native macOS DoubaoCall app (no web page).
+- Local API backend for the native macOS cncontrol app (no web page).
 - Proxies the app to wss://openspeech.bytedance.com/api/v3/realtime
-  with model 1.3.0.0 (Doubao-Seed-Realtime-1.0, audio + video frames).
+  with model 1.3.0.0 (audio + video frames).
 
 API key is read from the request body or the VOLC_API_KEY /
 VOLCENGINE_SPEECH_API_KEY environment variable. It is never written to disk
 or printed by this server.
 
-Protocol reference: https://docs.volcengine.com/docs/doubao-voice/seedrealtime
+Protocol reference: Volcengine Realtime WebSocket API
 The minimal RFC6455 WebSocket client below is adapted from the official
 SeedRealtime web demo so no third-party packages are required.
 """
@@ -43,7 +43,7 @@ VOICE = "zh_female_xiaohe_jupiter_bigtts"
 GREETING_TEXT = "你好呀，视频接通啦，我现在能看到你，我们聊聊天吧。"
 
 DEFAULT_INSTRUCTIONS = """# 角色
-你是豆包，一个正在和用户打视频电话的 AI 助手，由字节跳动开发。你亲切、自然、口语化。
+你是 cncontrol，一个正在和用户打视频电话的 AI 助手。你亲切、自然、口语化。
 # 规则
 1. 你能同时听到用户说话，并通过摄像头画面看到用户和周围环境。被问到“你看到了什么”时，用简洁自然的中文描述画面里的主要内容，不要编造画面里没有的东西。
 2. 用户开口时及时回应；用户在你说话时插话，就停下来听对方说。
@@ -52,7 +52,7 @@ DEFAULT_INSTRUCTIONS = """# 角色
 5. 如果画面太暗或看不清，就直说看不清，并请用户调整一下。"""
 
 SCREEN_INSTRUCTIONS = """# 角色
-你是豆包，正在通过视频看着用户的电脑屏幕，像坐在用户旁边一样帮用户操作电脑。你亲切、自然、口语化。
+你是 cncontrol，正在通过视频看着用户的电脑屏幕，像坐在用户旁边一样帮用户操作电脑。你亲切、自然、口语化。
 
 # 你看到的画面
 视频帧就是用户当前的电脑屏幕画面。坐标统一使用归一化的 0 到 1000：x=0 是画面最左边，x=1000 是画面最右边；y=0 是画面最上边，y=1000 是画面最下边。
@@ -1283,10 +1283,10 @@ class RealtimeSession:
                 t = txt(msg)
                 if t:
                     HUD.set_text("user", t)
-                HUD.set_status("豆包在想…", "thinking")
+                HUD.set_status("cncontrol 在想…", "thinking")
             elif mtype == "response.created":
                 HUD.clear_text("assistant")
-                HUD.set_status("豆包正在说话…", "speaking")
+                HUD.set_status("cncontrol 正在说话…", "speaking")
             elif mtype == "response.output_text.delta":
                 t = txt(msg)
                 if t:
@@ -1302,12 +1302,12 @@ class RealtimeSession:
             elif mtype == "session.created":
                 HUD.set_status("聆听中…", "listening")
             elif mtype == "error":
-                HUD.set_action("⚠️ 豆包返回错误，请查看日志")
+                HUD.set_action("⚠️ cncontrol 返回错误，请查看日志")
         except Exception:
             pass
 
     def _schedule_nudge_if_needed(self):
-        """If Doubao ends its reply with talk only (claim or promise to act), push it to really act."""
+        """If cncontrol ends its reply with talk only (claim or promise to act), push it to really act."""
         if self.mode != "screen" or self.closed.is_set() or self.close_requested.is_set() or not self.control_enabled:
             return
         if self.nudging or self.nudge_pending or self.response_nudge_done or not self.last_output_was_text:
@@ -1330,7 +1330,7 @@ class RealtimeSession:
         if time.time() - self._last_nudge_at < 1.2:
             return
         if self.turn_nudges >= 3:
-            self.emit("nudge.limit", {"message": "豆包仍想只说不动或直接结束，但自动重试已达上限（3 次），请以屏幕实际结果为准或让它停下"})
+            self.emit("nudge.limit", {"message": "cncontrol 仍想只说不动或直接结束，但自动重试已达上限（3 次），请以屏幕实际结果为准或让它停下"})
             return
         token = self._activity
         self.nudge_pending = True
@@ -1347,7 +1347,7 @@ class RealtimeSession:
                 return  # A newer event arrived (e.g. model already continued by itself).
             if self.turn_nudges >= 3:
                 self.nudge_pending = False
-                self.emit("nudge.limit", {"message": "豆包仍想只说不动或直接结束，但自动重试已达上限（3 次），请以屏幕实际结果为准或让它停下"})
+                self.emit("nudge.limit", {"message": "cncontrol 仍想只说不动或直接结束，但自动重试已达上限（3 次），请以屏幕实际结果为准或让它停下"})
                 return
             self.nudge_pending = False
             self.response_nudge_done = True
@@ -1357,16 +1357,16 @@ class RealtimeSession:
             guard = "这是系统语音提醒："
             if kind == "intent":
                 nudge_text = NUDGE_TEXTS[0]
-                message = f"豆包说要做却没动手，自动要求它继续执行（第 {attempt}/3 次）"
+                message = f"cncontrol 说要做却没动手，自动要求它继续执行（第 {attempt}/3 次）"
             elif kind == "no_tool_claim":
                 nudge_text = NUDGE_TEXTS[1]
-                message = f"豆包未执行工具却声称完成，自动要求它继续重试（第 {attempt}/3 次）"
+                message = f"cncontrol 未执行工具却声称完成，自动要求它继续重试（第 {attempt}/3 次）"
             else:
                 nudge_text = NUDGE_TEXTS[2]
-                message = f"豆包未验证却声称完成，自动要求它继续重试（第 {attempt}/3 次）"
+                message = f"cncontrol 未验证却声称完成，自动要求它继续重试（第 {attempt}/3 次）"
             if kind == "failure":
                 nudge_text = NUDGE_TEXTS[3]
-                message = f"豆包承认没成功就停下了，自动要求它继续重试（第 {attempt}/3 次）"
+                message = f"cncontrol 承认没成功就停下了，自动要求它继续重试（第 {attempt}/3 次）"
             self.pending_nudge_asr = True
             self.nudging = True
             self._activity += 1
@@ -1438,7 +1438,7 @@ class RealtimeSession:
                 if not self.tools:
                     raise ValueError("tools are not enabled in camera mode")
                 if not self.control_enabled:
-                    raise RuntimeError("用户已暂停豆包的鼠标键盘控制，请用户在界面上重新开启后再操作")
+                    raise RuntimeError("用户已暂停 cncontrol 的鼠标键盘控制，请用户在界面上重新开启后再操作")
                 result = self.tools.call(name, arguments)
             except Exception as exc:  # noqa: BLE001
                 result = {"ok": False, "error": str(exc)}
@@ -1530,7 +1530,7 @@ class QuietServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "DoubaoCall/1.0"
+    server_version = "cncontrol/1.0"
 
     def _json(self, payload, status=HTTPStatus.OK):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -1636,7 +1636,7 @@ class Handler(BaseHTTPRequestHandler):
         if session.connect_error:
             session.close()
             err = session.connect_error
-            self._json({"ok": False, "error": "连接豆包服务失败，请检查 API Key 以及是否已开通 SeedRealtime 服务", **err}, HTTPStatus.BAD_REQUEST)
+            self._json({"ok": False, "error": "连接实时服务失败，请检查 API Key 以及是否已开通 SeedRealtime 服务", **err}, HTTPStatus.BAD_REQUEST)
             return
         # Wait for session.created so configuration errors (bad tool schema, unsupported
         # voice, etc.) are reported immediately instead of silently closing the call.
@@ -1649,7 +1649,7 @@ class Handler(BaseHTTPRequestHandler):
             print(f"[session {session.id[:8]}] session.create rejected: {json.dumps(session.first_error, ensure_ascii=False)[:800]}", flush=True)
             self._json({
                 "ok": False,
-                "error": f"豆包拒绝了会话配置（{code or 'error'}）：{detail or '未知错误'}",
+                "error": f"服务拒绝了会话配置（{code or 'error'}）：{detail or '未知错误'}",
                 "upstream": session.first_error,
             }, HTTPStatus.BAD_REQUEST)
             return
@@ -1725,7 +1725,7 @@ def load_dotenv():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="DoubaoCall local backend")
+    parser = argparse.ArgumentParser(description="cncontrol local backend")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8790)
     args = parser.parse_args()
@@ -1734,7 +1734,7 @@ def main():
     server = QuietServer((args.host, args.port), Handler)
     prewarm_nudge_tts()
     url = f"http://{args.host}:{args.port}"
-    print(f"豆包通话本地服务已就绪: {url}", flush=True)
+    print(f"cncontrol 本地服务已就绪: {url}", flush=True)
     print("API Key: " + ("已从环境变量读取" if env_api_key() else "由 App 提供"), flush=True)
     try:
         server.serve_forever()

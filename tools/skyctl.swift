@@ -1,4 +1,4 @@
-// skyctl — tiny macOS mouse/keyboard automation helper for the Doubao "Skydive" demo.
+// skyctl — tiny macOS mouse/keyboard automation helper for the cncontrol "Skydive" demo.
 // Build: swiftc -O tools/skyctl.swift -o bin/skyctl
 // Requires Accessibility permission for the responsible terminal/app.
 //

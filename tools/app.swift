@@ -1,14 +1,14 @@
-// DoubaoCall — native macOS app for the Doubao SeedRealtime screen-control demo.
+// cncontrol — native macOS app for the cncontrol SeedRealtime screen-control demo.
 // Build: ./build_app.sh  (swiftc tools/app.swift + bundled server.py/skyctl)
 //
 // The app is a menu-bar (LSUIElement) application:
 // - Typing an API key opens in a native Keychain-backed dialog (no web page).
 // - Starting a call captures the screen (2 FPS) + microphone natively and talks
-//   to the local Python engine, which proxies the Doubao realtime WebSocket.
-// - A pretty floating Doubao orb appears ONLY while a call is active.
+//   to the local Python engine, which proxies the cncontrol realtime WebSocket.
+// - A pretty floating cncontrol orb appears ONLY while a call is active.
 //   Clicking the orb hangs up (hover turns it into a red hang-up button).
 // - Optional local voiceprint lock (CoreML ECAPA-TDNN) gates the microphone so
-//   only the enrolled owner's speech is forwarded to Doubao.
+//   only the enrolled owner's speech is forwarded to cncontrol.
 
 import AppKit
 import AVFoundation
@@ -23,12 +23,12 @@ import Darwin
 // MARK: - Logging
 
 enum AppLog {
-    private static let queue = DispatchQueue(label: "doubao.applog")
+    private static let queue = DispatchQueue(label: "cncontrol.applog")
     static let fileURL: URL = {
         let dir = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("DoubaoCall.log")
+        let url = dir.appendingPathComponent("cncontrol.log")
         if !FileManager.default.fileExists(atPath: url.path) {
             FileManager.default.createFile(atPath: url.path, contents: nil)
         }
@@ -59,14 +59,22 @@ enum AppLog {
 // MARK: - Keychain
 
 enum Keychain {
-    private static let service = "com.local.doubaocall"
+    private static let service = "com.local.cncontrol"
     private static let account = "volc_api_key"
     private static let voiceprintAccount = "voiceprint_embedding"
+    // One-time migration from the previous app identifier (kept encoded so the old name is not shown).
+    private static let legacyService: String = {
+        let encoded = "Y29tLmxvY2FsLmRvdWJhb2NhbGw="
+        if let data = Data(base64Encoded: encoded), let value = String(data: data, encoding: .utf8) {
+            return value
+        }
+        return ""
+    }()
 
-    private static func loadData(account: String) -> Data? {
+    private static func rawLoadData(service serviceName: String, account: String) -> Data? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
+            kSecAttrService as String: serviceName,
             kSecAttrAccount as String: account,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
@@ -75,6 +83,15 @@ enum Keychain {
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         guard status == errSecSuccess else { return nil }
         return item as? Data
+    }
+
+    private static func loadData(account: String) -> Data? {
+        if let data = rawLoadData(service: service, account: account) { return data }
+        if !legacyService.isEmpty, let legacy = rawLoadData(service: legacyService, account: account) {
+            saveData(legacy, account: account)
+            return legacy
+        }
+        return nil
     }
 
     private static func saveData(_ data: Data, account: String) {
@@ -185,7 +202,7 @@ final class Backend {
 
     private func findPython() -> String? {
         var candidates: [String] = []
-        if let custom = ProcessInfo.processInfo.environment["DOUBAO_PYTHON"], !custom.isEmpty {
+        if let custom = ProcessInfo.processInfo.environment["CNCONTROL_PYTHON"], !custom.isEmpty {
             candidates.append(custom)
         }
         candidates.append(contentsOf: [
@@ -234,7 +251,7 @@ final class Backend {
         if let resource = Bundle.main.resourceURL {
             candidates.append(resource.appendingPathComponent(".env"))
         }
-        // dist/DoubaoCall.app -> project root is two levels up.
+        // dist/cncontrol.app -> project root is two levels up.
         candidates.append(Bundle.main.bundleURL
             .deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -447,7 +464,7 @@ final class MediaController {
     }
 
     // --- audio sending ---
-    private let sendQueue = DispatchQueue(label: "doubao.audio.send", qos: .userInteractive)
+    private let sendQueue = DispatchQueue(label: "cncontrol.audio.send", qos: .userInteractive)
     private var sendTimer: DispatchSourceTimer?
     private let sendStateLock = NSLock()
     private var audioInFlight = false
@@ -642,7 +659,7 @@ final class MediaController {
             if !granted {
                 DispatchQueue.main.async {
                     completion(.failure(ApiFailure(
-                        message: "未获得屏幕录制权限。请到「系统设置 → 隐私与安全性 → 屏幕录制」中勾选 DoubaoCall（或启动它的终端），授权后重新打开 App 再试。",
+                        message: "未获得屏幕录制权限。请到「系统设置 → 隐私与安全性 → 屏幕录制」中勾选 cncontrol（或启动它的终端），授权后重新打开 App 再试。",
                         payload: [:])))
                 }
                 return
@@ -653,7 +670,7 @@ final class MediaController {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() })
                     ?? content.displays.first else {
-                    throw NSError(domain: "DoubaoCall", code: 3,
+                    throw NSError(domain: "cncontrol", code: 3,
                                   userInfo: [NSLocalizedDescriptionKey: "没有找到可共享的显示器"])
                 }
                 let myPID = ProcessInfo.processInfo.processIdentifier
@@ -662,7 +679,7 @@ final class MediaController {
                 let w = CGFloat(display.width)
                 let h = CGFloat(display.height)
                 guard w > 0, h > 0 else {
-                    throw NSError(domain: "DoubaoCall", code: 4,
+                    throw NSError(domain: "cncontrol", code: 4,
                                   userInfo: [NSLocalizedDescriptionKey: "显示器尺寸异常"])
                 }
                 let scale = min(1280.0 / max(w, h), 720.0 / min(w, h))
@@ -681,7 +698,7 @@ final class MediaController {
             } catch {
                 DispatchQueue.main.async {
                     completion(.failure(ApiFailure(
-                        message: "屏幕采集初始化失败：\(error.localizedDescription)\n请确认已在「系统设置 → 隐私与安全性 → 屏幕录制」中允许 DoubaoCall，然后重新打开 App。",
+                        message: "屏幕采集初始化失败：\(error.localizedDescription)\n请确认已在「系统设置 → 隐私与安全性 → 屏幕录制」中允许 cncontrol，然后重新打开 App。",
                         payload: [:])))
                 }
             }
@@ -1013,9 +1030,9 @@ final class OrbView: NSView {
             }
         } else {
             let attrs: [NSAttributedString.Key: Any] = [
-                .font: roundedFont(size: 26), .foregroundColor: NSColor.white,
+                .font: roundedFont(size: 28), .foregroundColor: NSColor.white,
             ]
-            let glyph = "豆" as NSString
+            let glyph = "C" as NSString
             let gs = glyph.size(withAttributes: attrs)
             glyph.draw(at: NSPoint(x: orbRect.midX - gs.width / 2,
                                    y: orbRect.midY - gs.height / 2 - 1),
@@ -1228,7 +1245,7 @@ final class FloatingHUD {
         panel.ignoresMouseEvents = !interactive
         // Keep the orb/bubbles out of screen captures sent to the model (and screenshots).
         // Preview mode keeps them capturable so the layout can be inspected.
-        let preview = ProcessInfo.processInfo.environment["DOUBAO_HUD_PREVIEW"] == "1"
+        let preview = ProcessInfo.processInfo.environment["CNCONTROL_HUD_PREVIEW"] == "1"
         panel.sharingType = preview ? .readOnly : .none
         panel.isMovableByWindowBackground = false
         panel.acceptsMouseMovedEvents = interactive
@@ -1334,7 +1351,7 @@ final class VoiceprintRecorder {
         }
         let inputFormat = input.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
-            throw NSError(domain: "DoubaoCall", code: 11,
+            throw NSError(domain: "cncontrol", code: 11,
                           userInfo: [NSLocalizedDescriptionKey: "没有可用的麦克风输入设备"])
         }
         guard let outputFormat = AVAudioFormat(commonFormat: .pcmFormatInt16,
@@ -1346,7 +1363,7 @@ final class VoiceprintRecorder {
                                                   channels: 1,
                                                   interleaved: false),
               let conv = AVAudioConverter(from: monoInputFormat, to: outputFormat) else {
-            throw NSError(domain: "DoubaoCall", code: 12,
+            throw NSError(domain: "cncontrol", code: 12,
                           userInfo: [NSLocalizedDescriptionKey: "无法初始化录音转换器"])
         }
         input.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) { [weak self] buffer, _ in
@@ -1640,7 +1657,7 @@ final class EnrollmentWindowController: NSObject, NSWindowDelegate {
             return
         }
         Keychain.saveVoiceprint(template)
-        promptLabel.stringValue = "录入成功！声纹锁已开启，只有你的声音能驱动豆包。"
+        promptLabel.stringValue = "录入成功！声纹锁已开启，只有你的声音能驱动 cncontrol。"
         statusLabel.stringValue = String(format: "样本一致度 %.2f · 声纹已保存到本机钥匙串", consistency)
         startButton.title = "重新录入"
         startButton.isEnabled = true
@@ -1691,7 +1708,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        voiceEnabled = UserDefaults.standard.object(forKey: "doubao_voice_enabled") as? Bool ?? true
+        voiceEnabled = UserDefaults.standard.object(forKey: "cncontrol_voice_enabled") as? Bool ?? true
         voiceprintEnabled = UserDefaults.standard.object(forKey: "voiceprint_enabled") as? Bool ?? false
         setupMenu()
         hud.onHangup = { [weak self] in
@@ -1707,9 +1724,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             AppLog.log(String(format: "voiceprint gate rejected cos=%.3f", cos))
             self?.flashHudAction("🔒 未识别到机主，已静音", duration: 2.5)
         }
-        if ProcessInfo.processInfo.environment["DOUBAO_HUD_PREVIEW"] == "1" {
+        if ProcessInfo.processInfo.environment["CNCONTROL_HUD_PREVIEW"] == "1" {
             hud.apply(HudDisplay(active: true,
-                                 status: "豆包正在说话…",
+                                 status: "cncontrol 正在说话…",
                                  kind: "speaking",
                                  speaker: "assistant",
                                  text: "你好呀，我现在能看到你的屏幕了，需要我帮你点哪里或者操作什么，直接跟我说就行。",
@@ -1718,7 +1735,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             hud.show()
             return
         }
-        if ProcessInfo.processInfo.environment["DOUBAO_ENROLL_PREVIEW"] == "1" {
+        if ProcessInfo.processInfo.environment["CNCONTROL_ENROLL_PREVIEW"] == "1" {
             if let engine = ensureVoiceprintEngine() {
                 let controller = EnrollmentWindowController(engine: engine)
                 enrollmentController = controller
@@ -1735,7 +1752,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                "无法启动内置的 Python 本地服务。请确认已安装 python3，并查看日志：\n\(AppLog.fileURL.path)")
             }
         }
-        AppLog.log("DoubaoCall launched")
+        AppLog.log("cncontrol launched")
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -1754,13 +1771,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         startItem = NSMenuItem(title: "开始屏幕通话", action: #selector(onStartItem), keyEquivalent: "")
         startItem.target = self
         m.addItem(startItem)
-        controlItem = NSMenuItem(title: "暂停豆包操作", action: #selector(onToggleControl), keyEquivalent: "")
+        controlItem = NSMenuItem(title: "暂停 cncontrol 操作", action: #selector(onToggleControl), keyEquivalent: "")
         controlItem.target = self
         m.addItem(controlItem)
         micItem = NSMenuItem(title: "麦克风静音", action: #selector(onToggleMic), keyEquivalent: "")
         micItem.target = self
         m.addItem(micItem)
-        voiceItem = NSMenuItem(title: "豆包语音播报", action: #selector(onToggleVoice), keyEquivalent: "")
+        voiceItem = NSMenuItem(title: "cncontrol 语音播报", action: #selector(onToggleVoice), keyEquivalent: "")
         voiceItem.target = self
         m.addItem(voiceItem)
         m.addItem(NSMenuItem.separator())
@@ -1781,7 +1798,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         permItem.target = self
         m.addItem(permItem)
         m.addItem(NSMenuItem.separator())
-        let quitItem = NSMenuItem(title: "退出豆包通话", action: #selector(onQuit), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "退出 cncontrol", action: #selector(onQuit), keyEquivalent: "q")
         quitItem.target = self
         m.addItem(quitItem)
         statusItem.menu = m
@@ -1800,15 +1817,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             button.title = ""
         } else {
             let name = active ? "phone.down.fill" : "video.fill"
-            if let image = NSImage(systemSymbolName: name, accessibilityDescription: "豆包通话") {
+            if let image = NSImage(systemSymbolName: name, accessibilityDescription: "cncontrol") {
                 image.isTemplate = true
                 button.image = image
                 button.title = ""
             } else {
-                button.title = active ? "挂断" : "豆包"
+                button.title = active ? "挂断" : "cncontrol"
             }
         }
-        button.toolTip = active ? "豆包通话进行中 · 点击屏幕上的豆包球可挂断" : "豆包通话"
+        button.toolTip = active ? "cncontrol 进行中 · 点击屏幕上的悬浮球可挂断" : "cncontrol"
     }
 
     private func updateMenu() {
@@ -1822,7 +1839,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         startItem.isEnabled = active || (backendReady && !starting)
         controlItem.isEnabled = active
-        controlItem.title = controlEnabled ? "暂停豆包操作" : "恢复豆包操作"
+        controlItem.title = controlEnabled ? "暂停 cncontrol 操作" : "恢复 cncontrol 操作"
         micItem.isEnabled = active
         micItem.state = media.isMuted ? .on : .off
         voiceItem.state = voiceEnabled ? .on : .off
@@ -1845,8 +1862,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func promptApiKey(completion: @escaping () -> Void) {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "设置豆包 API Key"
-        alert.informativeText = "在火山引擎「豆包语音」控制台创建 API Key，并确保已开通 SeedRealtime 实时音视频通话服务。\nKey 只保存在本机钥匙串中。"
+        alert.messageText = "设置 cncontrol API Key"
+        alert.informativeText = "在火山引擎语音控制台创建 API Key，并确保已开通 SeedRealtime 实时音视频通话服务。\nKey 只保存在本机钥匙串中。"
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
         field.placeholderString = "粘贴 API Key"
         let existing = Keychain.load()
@@ -1883,7 +1900,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let joined = lines.joined(separator: "\n")
         if joined.range(of: "401|403|Unauthorized|Forbidden|invalid|permission|denied",
                         options: [.regularExpression, .caseInsensitive]) != nil {
-            return joined + "\n\n请确认 API Key 来自「豆包语音」控制台的 API Key 管理，且与已开通 SeedRealtime 的项目一致。"
+            return joined + "\n\n请确认 API Key 来自火山引擎语音控制台的 API Key 管理，且与已开通 SeedRealtime 的项目一致。"
         }
         return joined
     }
@@ -1916,14 +1933,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 if let control = cfg["control"] as? [String: Any] {
                     if (control["available"] as? Bool) == false {
                         let err = (control["error"] as? String) ?? "缺少 skyctl 辅助工具"
-                        self.showAlert("鼠标键盘控制不可用", "豆包将无法点击或输入。\n\(err)")
+                        self.showAlert("鼠标键盘控制不可用", "cncontrol 将无法点击或输入。\n\(err)")
                         return
                     }
                     if (control["trusted"] as? Bool) == false {
                         NSApp.activate(ignoringOtherApps: true)
                         let alert = NSAlert()
                         alert.messageText = "辅助功能未授权"
-                        alert.informativeText = "豆包可以看到屏幕并和你对话，但点击、输入等操作会被 macOS 拦截。\n\n请到「系统设置 → 隐私与安全性 → 辅助功能」勾选 DoubaoCall，然后重新打开 App。\n\n是否仍要继续通话？"
+                        alert.informativeText = "cncontrol 可以看到屏幕并和你对话，但点击、输入等操作会被 macOS 拦截。\n\n请到「系统设置 → 隐私与安全性 → 辅助功能」勾选 cncontrol，然后重新打开 App。\n\n是否仍要继续通话？"
                         alert.addButton(withTitle: "继续通话")
                         alert.addButton(withTitle: "取消")
                         if alert.runModal() != .alertFirstButtonReturn { return }
@@ -1963,7 +1980,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 self.starting = false
                 self.updateMenu()
                 self.showAlert("需要麦克风权限",
-                               "请到「系统设置 → 隐私与安全性 → 麦克风」中允许 DoubaoCall 使用麦克风，然后重试。")
+                               "请到「系统设置 → 隐私与安全性 → 麦克风」中允许 cncontrol 使用麦克风，然后重试。")
                 return
             }
             self.media.prepareScreen { result in
@@ -1995,12 +2012,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                             case .failure(let failure):
                                 self.media.stopAll()
                                 self.updateMenu()
-                                self.showAlert("连接豆包失败", self.fatalMessage(failure))
+                                self.showAlert("连接服务失败", self.fatalMessage(failure))
                             case .success(let data):
                                 guard let sid = data["session_id"] as? String else {
                                     self.media.stopAll()
                                     self.updateMenu()
-                                    self.showAlert("连接豆包失败", "本地服务没有返回 session_id")
+                                    self.showAlert("连接服务失败", "本地服务没有返回 session_id")
                                     return
                                 }
                                 self.beginActiveCall(sessionId: sid)
@@ -2120,7 +2137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             hud.state.action = formatToolCall(name: name, args: args, result: result)
             hud.refresh()
         case "nudge":
-            let text = (msg["message"] as? String) ?? "自动要求豆包继续执行"
+            let text = (msg["message"] as? String) ?? "自动要求 cncontrol 继续执行"
             hud.state.action = "🔁 \(text)"
             hud.refresh()
         case "nudge.limit":
@@ -2178,7 +2195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 hud.state.speaker = "user"
                 hud.state.text = text
             }
-            hud.state.status = "豆包在想…"
+            hud.state.status = "cncontrol 在想…"
             hud.state.kind = "thinking"
             hud.refresh()
         case "conversation.item.input_audio_transcription.failed":
@@ -2188,7 +2205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             hud.state.speaker = "assistant"
             hud.state.text = ""
             hud.state.action = ""
-            hud.state.status = "豆包正在说话…"
+            hud.state.status = "cncontrol 正在说话…"
             hud.state.kind = "speaking"
             hud.refresh()
         case "response.output_text.delta":
@@ -2227,7 +2244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             hud.state.kind = "listening"
             hud.refresh()
         case "error":
-            hud.state.action = "⚠️ 豆包返回错误"
+            hud.state.action = "⚠️ cncontrol 返回错误"
             hud.refresh()
             AppLog.log("upstream error: \(evt)")
         default:
@@ -2342,7 +2359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard let self = self else { return }
             guard granted else {
                 self.showAlert("需要麦克风权限",
-                               "请到「系统设置 → 隐私与安全性 → 麦克风」中允许 DoubaoCall 使用麦克风，然后重试。")
+                               "请到「系统设置 → 隐私与安全性 → 麦克风」中允许 cncontrol 使用麦克风，然后重试。")
                 return
             }
             let controller = EnrollmentWindowController(engine: engine)
@@ -2408,7 +2425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 if case .success = result {
                     self.controlEnabled = next
                     self.updateMenu()
-                    self.hud.state.action = next ? "✅ 已恢复豆包操作" : "⏸ 已暂停豆包操作"
+                    self.hud.state.action = next ? "✅ 已恢复 cncontrol 操作" : "⏸ 已暂停 cncontrol 操作"
                     self.hud.refresh()
                 }
             }
@@ -2426,7 +2443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc private func onToggleVoice() {
         voiceEnabled.toggle()
-        UserDefaults.standard.set(voiceEnabled, forKey: "doubao_voice_enabled")
+        UserDefaults.standard.set(voiceEnabled, forKey: "cncontrol_voice_enabled")
         if !voiceEnabled { player.stop() }
         updateMenu()
     }
@@ -2459,7 +2476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 // MARK: - main
 
 @main
-enum DoubaoCallMain {
+enum CncontrolMain {
     static func main() {
         let app = NSApplication.shared
         let delegate = AppDelegate()

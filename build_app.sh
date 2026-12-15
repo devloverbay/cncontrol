@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Build the standalone native macOS app: dist/DoubaoCall.app
+# Build the standalone native macOS app: dist/cncontrol.app
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP="dist/DoubaoCall.app"
+APP="dist/cncontrol.app"
 ARCH="$(uname -m)"
 TARGET="${ARCH}-apple-macos14.0"
 
-echo "==> Building DoubaoCall.app ($TARGET)"
+echo "==> Building cncontrol.app ($TARGET)"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
 
@@ -16,7 +16,7 @@ swiftc -O -swift-version 5 -parse-as-library \
   tools/app.swift \
   tools/voiceprint.swift \
   tools/audio_io.swift \
-  -o "$APP/Contents/MacOS/DoubaoCall" \
+  -o "$APP/Contents/MacOS/cncontrol" \
   -framework AppKit \
   -framework AVFoundation \
   -framework ScreenCaptureKit \
@@ -47,11 +47,11 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-  <key>CFBundleExecutable</key><string>DoubaoCall</string>
-  <key>CFBundleIdentifier</key><string>com.local.doubaocall</string>
+  <key>CFBundleExecutable</key><string>cncontrol</string>
+  <key>CFBundleIdentifier</key><string>com.local.cncontrol</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>DoubaoCall</string>
-  <key>CFBundleDisplayName</key><string>豆包通话</string>
+  <key>CFBundleName</key><string>cncontrol</string>
+  <key>CFBundleDisplayName</key><string>cncontrol</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
@@ -59,7 +59,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>豆包通话需要使用麦克风与豆包进行实时语音对话。</string>
+  <string>cncontrol 需要使用麦克风进行实时语音对话。</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>
