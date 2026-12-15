@@ -1,0 +1,1210 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>豆包屏幕控制 · SeedRealtime 1.0</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #131a26;
+    --panel-2: #1a2333;
+    --line: rgba(255,255,255,.08);
+    --text: #ecf1f8;
+    --muted: #8b97ab;
+    --accent: #4f8cff;
+    --accent-2: #7c5cff;
+    --good: #2fd07a;
+    --warn: #ffb84d;
+    --bad: #ff5d6c;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+    background: radial-gradient(1200px 600px at 15% -10%, #1b2b4d 0%, transparent 60%), var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; cursor: pointer; }
+  a { color: #8fb4ff; }
+  [hidden] { display: none !important; }
+  .app { max-width: 1180px; margin: 0 auto; padding: 28px 22px 40px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 40px; height: 40px; border-radius: 12px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    display: grid; place-items: center; font-weight: 700; font-size: 18px;
+    box-shadow: 0 8px 24px rgba(79,140,255,.35);
+  }
+  .brand h1 { font-size: 19px; margin: 0; letter-spacing: .2px; }
+  .brand p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+  .badge {
+    font-size: 12px; color: #b9c9ff; background: rgba(79,140,255,.12);
+    border: 1px solid rgba(79,140,255,.3); padding: 6px 10px; border-radius: 999px; white-space: nowrap;
+  }
+
+  /* ---------- setup card ---------- */
+  .setup {
+    background: linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.015));
+    border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 26px; display: grid; grid-template-columns: 1.15fr .85fr; gap: 26px;
+  }
+  .setup h2 { margin: 0 0 8px; font-size: 24px; }
+  .setup .lead { color: var(--muted); font-size: 14px; line-height: 1.75; margin: 0 0 18px; min-height: 48px; }
+  .mode-switch {
+    display: inline-flex; padding: 4px; gap: 4px; border-radius: 12px;
+    background: #0d1420; border: 1px solid var(--line); margin-bottom: 14px;
+  }
+  .mode-btn {
+    height: 38px; padding: 0 16px; border-radius: 9px; border: none; background: transparent;
+    color: var(--muted); font-size: 13.5px; font-weight: 600; transition: all .15s ease;
+  }
+  .mode-btn.active { color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 6px 16px rgba(79,140,255,.28); }
+  .field-label { font-size: 13px; color: var(--muted); margin-bottom: 8px; display: block; }
+  .key-row { display: flex; gap: 10px; }
+  input[type="password"], input[type="text"] {
+    flex: 1; height: 46px; border-radius: 12px; border: 1px solid var(--line);
+    background: #0d1420; color: var(--text); padding: 0 14px; font-size: 14px; outline: none;
+  }
+  input:focus { border-color: rgba(79,140,255,.65); box-shadow: 0 0 0 3px rgba(79,140,255,.15); }
+  .btn {
+    height: 46px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--panel-2); color: var(--text); font-size: 14px; font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    transition: transform .08s ease, filter .15s ease, background .15s ease;
+  }
+  .btn:hover { filter: brightness(1.12); }
+  .btn:active { transform: scale(.98); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.primary {
+    border: none; background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    box-shadow: 0 10px 26px rgba(79,140,255,.32); padding: 0 24px;
+  }
+  .btn.ghost { background: transparent; }
+  .hint { font-size: 12.5px; color: var(--muted); margin-top: 10px; line-height: 1.7; }
+  .hint code { background: rgba(255,255,255,.07); border-radius: 6px; padding: 1px 6px; font-size: 12px; color: #cfe0ff; }
+  .hint .ok { color: var(--good); }
+  .hint .warn { color: var(--warn); }
+  .hint .bad { color: var(--bad); }
+  .error-box {
+    margin-top: 14px; padding: 12px 14px; border-radius: 12px; font-size: 13px; line-height: 1.6;
+    background: rgba(255,93,108,.1); border: 1px solid rgba(255,93,108,.35); color: #ffc0c6;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .steps { background: rgba(0,0,0,.22); border: 1px solid var(--line); border-radius: 14px; padding: 18px 18px 14px; }
+  .steps h3 { margin: 0 0 12px; font-size: 14px; color: #cdd7e6; }
+  .steps ol { margin: 0; padding-left: 20px; color: var(--muted); font-size: 13px; line-height: 1.9; }
+  .steps code { background: rgba(255,255,255,.07); border-radius: 6px; padding: 1px 6px; font-size: 12px; color: #cfe0ff; }
+
+  /* ---------- call view ---------- */
+  .call { display: none; grid-template-columns: 1.35fr .8fr; gap: 18px; }
+  body.in-call .setup { display: none; }
+  body.in-call .call { display: grid; }
+  .stage {
+    position: relative; background: #05080d; border: 1px solid var(--line);
+    border-radius: var(--radius); overflow: hidden; min-height: 520px; aspect-ratio: 16 / 10;
+  }
+  #preview { width: 100%; height: 100%; object-fit: cover; display: block; background: #05080d; }
+  #preview.mirror { transform: scaleX(-1); }
+  .stage.mode-screen { background: #000; }
+  .stage.mode-screen #preview { object-fit: contain; }
+  #preview.camera-off { opacity: 0; }
+  .cam-off-note {
+    position: absolute; inset: 0; display: none; place-items: center; color: var(--muted); font-size: 14px;
+  }
+  .cam-off-note.show { display: grid; }
+  .lie-banner {
+    position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 6;
+    background: rgba(190, 32, 48, .94); color: #fff; padding: 10px 16px; border-radius: 12px;
+    font-size: 13px; font-weight: 600; line-height: 1.5; max-width: 88%; text-align: center;
+    box-shadow: 0 10px 30px rgba(0,0,0,.45); pointer-events: none;
+  }
+  .stage-top {
+    position: absolute; top: 14px; left: 14px; right: 14px; display: flex; justify-content: space-between; gap: 10px;
+    pointer-events: none;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px;
+    font-size: 12.5px; background: rgba(5,8,13,.62); backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,.1); color: #dbe6f6;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.listening { background: var(--good); box-shadow: 0 0 0 4px rgba(47,208,122,.18); }
+  .dot.speaking { background: var(--accent); box-shadow: 0 0 0 4px rgba(79,140,255,.22); animation: pulse 1s infinite; }
+  .dot.thinking { background: var(--warn); box-shadow: 0 0 0 4px rgba(255,184,77,.18); }
+  .dot.bad { background: var(--bad); }
+  @keyframes pulse { 50% { transform: scale(1.35); opacity: .7; } }
+  .controls {
+    position: absolute; left: 0; right: 0; bottom: 16px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;
+    padding: 0 12px;
+  }
+  .ctrl {
+    height: 46px; min-width: 46px; padding: 0 15px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14);
+    background: rgba(10,14,22,.72); color: #fff; backdrop-filter: blur(10px); font-size: 13.5px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
+  }
+  .ctrl:disabled { opacity: .4; cursor: not-allowed; }
+  .ctrl.off { opacity: .55; }
+  .ctrl.ctrl-on { border-color: rgba(47,208,122,.55); color: #b9f5d0; }
+  .ctrl.hangup { background: linear-gradient(135deg, #ff5d6c, #ff3b5c); border: none; padding: 0 22px; }
+  .ctrl svg { width: 18px; height: 18px; flex: none; }
+
+  .chat-panel {
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    display: flex; flex-direction: column; min-height: 520px; max-height: 640px; overflow: hidden;
+  }
+  .chat-head {
+    padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center;
+    justify-content: space-between; font-size: 13px; color: var(--muted);
+  }
+  .chat-head strong { color: var(--text); font-size: 14px; }
+  .messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .bubble { max-width: 88%; padding: 10px 13px; border-radius: 14px; font-size: 14px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
+  .bubble.user { align-self: flex-end; background: linear-gradient(135deg, #2f6bff, #4f8cff); border-bottom-right-radius: 4px; }
+  .bubble.assistant { align-self: flex-start; background: var(--panel-2); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .bubble.assistant.pending { color: var(--muted); }
+  .bubble.system { align-self: center; max-width: 100%; background: transparent; color: var(--muted); font-size: 12px; padding: 2px 8px; text-align: center; }
+  .chat-foot { padding: 9px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+  .log {
+    margin-top: 16px; background: rgba(0,0,0,.25); border: 1px solid var(--line); border-radius: 12px;
+    padding: 10px 14px; font: 12px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; color: #93a3ba;
+    max-height: 120px; overflow-y: auto; display: none;
+  }
+  body.in-call .log { display: block; }
+
+  @media (max-width: 860px) {
+    .setup, .call { grid-template-columns: 1fr; }
+    .stage { min-height: 360px; aspect-ratio: 4 / 5; }
+    .stage.mode-screen { aspect-ratio: 16 / 10; }
+    .chat-panel { min-height: 300px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="logo">豆</div>
+      <div>
+        <h1>豆包屏幕控制</h1>
+        <p>Doubao-Seed-Realtime-1.0 · 看着屏幕帮你点击、输入、拖动</p>
+      </div>
+    </div>
+    <span class="badge">wss://openspeech.bytedance.com/api/v3/realtime</span>
+  </header>
+
+  <section class="setup" id="setup">
+    <div>
+      <h2>让豆包帮你操作电脑</h2>
+      <p class="lead" id="leadText"></p>
+      <label class="field-label" for="apiKey">火山引擎语音服务 API Key（X-Api-Key）</label>
+      <div class="key-row">
+        <input id="apiKey" type="password" autocomplete="off" placeholder="粘贴豆包语音控制台创建的 API Key">
+        <button class="btn ghost" id="toggleKey" type="button">显示</button>
+      </div>
+      <div class="hint" id="keyHint">
+        <span id="envHint" class="ok" hidden>✓ 已从环境变量读取到 VOLC_API_KEY，可直接点击开始。</span>
+        还没有 Key？去
+        <a href="https://console.volcengine.com/speech/new/setting/apikeys?projectName=default" target="_blank" rel="noreferrer">豆包语音控制台 → API Key 管理</a>
+        创建；模型开通入口在
+        <a href="https://console.volcengine.com/speech/new/setting/activate?projectName=default" target="_blank" rel="noreferrer">开通管理</a>。
+      </div>
+      <div class="hint" id="controlHint" hidden></div>
+      <div style="margin-top:18px">
+        <button class="btn primary" id="startBtn" type="button">开始视频通话</button>
+      </div>
+      <div class="error-box" id="startError" hidden></div>
+    </div>
+    <aside class="steps">
+      <h3>接通前确认</h3>
+      <ol>
+        <li>火山引擎账号已完成实名认证</li>
+        <li>豆包语音控制台已开通「端到端实时音视频通话（Seed-Realtime）」</li>
+        <li>API Key 属于开通服务所在的同一个项目</li>
+        <li>浏览器允许麦克风和「屏幕录制」，共享弹窗里选「整个屏幕」</li>
+        <li>让豆包点击/输入需要 macOS「辅助功能」权限（上方状态会显示）</li>
+        <li>接通后顶部会出现悬浮对话窗；此网页可最小化，但不要关闭标签页</li>
+      </ol>
+    </aside>
+  </section>
+
+  <section class="call" id="call">
+    <div class="stage" id="stage">
+      <video id="preview" autoplay playsinline muted></video>
+      <div class="cam-off-note" id="camOffNote">摄像头已关闭</div>
+      <div class="lie-banner" id="warnBanner" hidden></div>
+      <div class="stage-top">
+        <span class="pill"><span class="dot" id="statusDot"></span><span id="statusText">正在接通…</span></span>
+        <span class="pill" id="timer">00:00</span>
+      </div>
+      <div class="controls">
+        <button class="ctrl" id="micBtn" type="button" title="开关麦克风">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
+          <span id="micLabel">麦克风</span>
+        </button>
+        <button class="ctrl" id="sourceBtn" type="button" title="开关画面">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="12.5" rx="2.5"/><path d="M9 20.5h6M12 17.5v3"/></svg>
+          <span id="sourceLabel">摄像头</span>
+        </button>
+        <button class="ctrl" id="voiceBtn" type="button" title="开关豆包的语音播报（关掉后只看字幕）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>
+          <span id="voiceLabel">语音：开</span>
+        </button>
+        <button class="ctrl" id="controlBtn" type="button" title="允许/暂停豆包点击和输入" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5 18.5 11l-5.7 1.7L10 18.5z"/><path d="M13 13l5.5 5.5"/></svg>
+          <span id="controlLabel">操作：开</span>
+        </button>
+        <button class="ctrl hangup" id="hangupBtn" type="button" title="挂断">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 14.5c4.7-4.3 12.3-4.3 17 0l-2.3 2.8-3.6-1.3v-2.1a11 11 0 0 0-5.2 0V16l-3.6 1.3z"/></svg>
+          <span>挂断</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="chat-panel">
+      <div class="chat-head">
+        <strong>通话文字</strong>
+        <span id="connInfo">模型 1.3.0.0 · 16k 上行 / 24k 下行</span>
+      </div>
+      <div class="messages" id="messages"></div>
+      <div class="chat-foot">豆包的话会实时播放，这里同步显示字幕和鼠标键盘操作记录</div>
+    </div>
+  </section>
+
+  <div class="log" id="log"></div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------------- constants ----------------
+  const TARGET_RATE = 16000;
+  const INPUT_FRAME_BYTES = 640; // 20 ms @ 16k int16 mono
+  const INPUT_FRAME_MS = 20;
+  const OUTPUT_RATE = 24000;
+  const FRAME_INTERVAL_MS = 500; // 2 FPS, SeedRealtime limit
+  const MAX_BUFFERED_AUDIO_BYTES = TARGET_RATE * 2 * 3; // keep at most 3s queued
+  const KEY_STORAGE = "doubao_video_call_api_key";
+  const MODE_STORAGE = "doubao_video_call_mode";
+  const MAX_IMAGE_B64_CHARS = 142000; // roughly 100 KB JPEG
+
+  // ---------------- elements ----------------
+  const $ = id => document.getElementById(id);
+  const els = {
+    apiKey: $("apiKey"), toggleKey: $("toggleKey"), startBtn: $("startBtn"), startError: $("startError"),
+    keyHint: $("keyHint"), envHint: $("envHint"), controlHint: $("controlHint"), leadText: $("leadText"),
+    preview: $("preview"), camOffNote: $("camOffNote"), stage: $("stage"),
+    statusDot: $("statusDot"), statusText: $("statusText"), timer: $("timer"),
+    micBtn: $("micBtn"), micLabel: $("micLabel"), sourceBtn: $("sourceBtn"), sourceLabel: $("sourceLabel"),
+    controlBtn: $("controlBtn"), controlLabel: $("controlLabel"), voiceBtn: $("voiceBtn"), voiceLabel: $("voiceLabel"),
+    hangupBtn: $("hangupBtn"), messages: $("messages"), connInfo: $("connInfo"), log: $("log"), warnBanner: $("warnBanner"),
+  };
+
+  // ---------------- state ----------------
+  const sourceMode = "screen"; // screen-control only; the floating HUD shows the conversation
+  let sessionId = null;
+  let eventSource = null;
+  let callActive = false;
+  let audioStream = null;
+  let videoStream = null;
+  let sourceAvailable = false;
+  let sourceOn = false;
+  let micMuted = false;
+  let frameSending = false;
+  let frameSeq = 0;
+  let audioTimer = null;
+  let frameTimer = null;
+  let controlEnabled = true;
+  let voiceEnabled = localStorage.getItem("doubao_voice_enabled") !== "0";
+  let appConfig = null;
+
+  let audioPostInFlight = false;
+  let recorderCtx = null, recorderSource = null, recorderNode = null;
+  let pcmChunks = [];
+  let pcmBuffered = 0;
+  const silenceFrame = new Uint8Array(INPUT_FRAME_BYTES);
+
+  let playerCtx = null;
+  let playNextTime = 0;
+  let activeSources = [];
+
+  let callStartedAt = 0;
+  let timerId = null;
+  let currentUserBubble = null;
+  let currentAssistantBubble = null;
+  let turnToolCalls = 0;
+  let currentResponseToolCalls = 0;
+  let currentResponseText = "";
+  let warnedNoToolThisTurn = false;
+  let warnTimer = null;
+
+  // ---------------- utilities ----------------
+  function log(line) {
+    const t = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    els.log.textContent += `[${t}] ${line}\n`;
+    els.log.scrollTop = els.log.scrollHeight;
+    while (els.log.childNodes.length > 200) els.log.removeChild(els.log.firstChild);
+  }
+
+  function bytesToBase64(bytes) {
+    let binary = "";
+    const step = 0x8000;
+    for (let i = 0; i < bytes.length; i += step) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + step));
+    }
+    return btoa(binary);
+  }
+
+  function base64ToBytes(b64) {
+    const raw = atob(b64);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  function downsampleToPcm16(input, inputRate) {
+    const ratio = inputRate / TARGET_RATE;
+    const length = Math.floor(input.length / ratio);
+    const out = new Int16Array(length);
+    for (let i = 0; i < length; i++) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(Math.floor((i + 1) * ratio), input.length);
+      let sum = 0;
+      for (let j = start; j < end; j++) sum += input[j];
+      const div = Math.max(1, end - start);
+      const s = Math.max(-1, Math.min(1, sum / div));
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    return new Uint8Array(out.buffer);
+  }
+
+  async function postJSON(url, body) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) {
+      const err = new Error(data.error || `HTTP ${res.status}`);
+      err.detail = data;
+      throw err;
+    }
+    return data;
+  }
+
+  function setStatus(text, kind) {
+    els.statusText.textContent = text;
+    els.statusDot.className = "dot" + (kind ? " " + kind : "");
+  }
+
+  // ---------------- setup UI ----------------
+  const MODE_LEAD = {
+    screen: "点击开始后，浏览器会请求麦克风权限，并弹出屏幕共享选择框——请选择「整个屏幕」。豆包每秒看到 2 帧你的屏幕画面，并通过工具点击、输入、按键、悬停、滚动、拖动文件或打开应用。对话内容会显示在屏幕顶部的悬浮窗里（像 Skydive 一样），接通后这个网页可以最小化到后台，但不要关闭标签页。建议戴耳机；随时可以说“停”，或点网页上的「操作：开/关」暂停它。",
+  };
+
+  function renderControlHint() {
+    els.controlHint.hidden = sourceMode !== "screen";
+    if (sourceMode !== "screen") return;
+    const c = appConfig && appConfig.control;
+    if (!c) { els.controlHint.innerHTML = '<span class="warn">正在检查鼠标键盘控制能力…</span>'; return; }
+    if (!c.available) {
+      els.controlHint.innerHTML = '<span class="bad">鼠标键盘控制不可用：</span>缺少辅助工具 bin/skyctl，请先在项目目录运行 <code>swiftc -O tools/skyctl.swift -o bin/skyctl</code>。';
+    } else if (!c.trusted) {
+      els.controlHint.innerHTML = '<span class="warn">鼠标键盘控制未授权：</span>豆包能看见屏幕，但点击/输入会被 macOS 拦截。请到「系统设置 → 隐私与安全性 → 辅助功能」勾选运行本服务的终端/应用，然后重启服务。';
+    } else {
+      const d = c.display || {};
+      els.controlHint.innerHTML = `<span class="ok">✓ 鼠标键盘控制已就绪</span>（主屏幕 ${d.w || "?"}×${d.h || "?"} 点，坐标按整个屏幕等比映射）。开始后浏览器会弹出共享选择框，请选「整个屏幕」；接通后顶部会出现悬浮对话窗。`;
+    }
+  }
+
+  function renderModeUi() {
+    document.querySelectorAll(".mode-btn").forEach(b => b.classList.toggle("active", b.dataset.mode === sourceMode));
+    els.leadText.textContent = MODE_LEAD[sourceMode];
+    els.startBtn.textContent = sourceMode === "screen" ? "开始屏幕通话" : "开始视频通话";
+    renderControlHint();
+  }
+
+  async function loadConfig() {
+    try {
+      appConfig = await fetch("/api/config").then(r => r.json());
+      els.envHint.hidden = !appConfig.has_env_key;
+    } catch (_) { /* ignore */ }
+    renderControlHint();
+  }
+
+  // ---------------- transcript UI ----------------
+  function scrollMessages() {
+    els.messages.scrollTop = els.messages.scrollHeight;
+  }
+
+  function flashWarning(text) {
+    if (!els.warnBanner) return;
+    els.warnBanner.textContent = text;
+    els.warnBanner.hidden = false;
+    clearTimeout(warnTimer);
+    warnTimer = setTimeout(() => { els.warnBanner.hidden = true; }, 7000);
+  }
+
+  function addSystem(text) {
+    const div = document.createElement("div");
+    div.className = "bubble system";
+    div.textContent = text;
+    els.messages.appendChild(div);
+    scrollMessages();
+  }
+
+  function ensureUserBubble() {
+    if (currentUserBubble) return currentUserBubble;
+    const div = document.createElement("div");
+    div.className = "bubble user";
+    els.messages.appendChild(div);
+    currentUserBubble = div;
+    return div;
+  }
+
+  function ensureAssistantBubble() {
+    if (currentAssistantBubble) return currentAssistantBubble;
+    const div = document.createElement("div");
+    div.className = "bubble assistant pending";
+    div.textContent = "…";
+    els.messages.appendChild(div);
+    currentAssistantBubble = div;
+    currentAssistantBubble._text = "";
+    return div;
+  }
+
+  function appendAssistantText(text) {
+    if (!text) return;
+    const div = ensureAssistantBubble();
+    div.classList.remove("pending");
+    div._text += text;
+    div.textContent = div._text;
+    scrollMessages();
+  }
+
+  function eventText(evt) {
+    return evt.text || evt.delta || evt.transcript || evt.content || "";
+  }
+
+  function formatToolCall(name, a, r) {
+    const ok = r && r.ok !== false;
+    const bad = ok ? "" : `（未执行：${(r && r.error) || "未知错误"}）`;
+    const tick = ok ? " ✓" : "";
+    switch (name) {
+      case "screen_click": {
+        const c = r.clicked || {};
+        const ct = String(c.click_type || a.click_type || (a.button === "right" ? "right" : a.count === 2 ? "double" : "left")).toLowerCase();
+        return `🖱 ${ct === "double" ? "双击" : ct === "right" ? "右键" : "点击"}屏幕 (${Math.round(c.x ?? a.x ?? "?")}, ${Math.round(c.y ?? a.y ?? "?")})${tick}${bad}`;
+      }
+      case "screen_type": {
+        const t = String(a.text ?? "");
+        return `⌨️ 输入文字「${t.length > 48 ? t.slice(0, 48) + "…" : t}」${tick}${bad}`;
+      }
+      case "screen_key": {
+        let mods = a.modifiers;
+        if (Array.isArray(mods)) mods = mods.join("+");
+        mods = String(mods || "").trim().replace(/[\s,;+]+/g, "+");
+        return `⌨️ 按键 ${mods ? mods + "+" : ""}${a.key || "?"}${tick}${bad}`;
+      }
+      case "screen_scroll":
+        return `🖱 在 (${a.x ?? "?"}, ${a.y ?? "?"}) 向${({ up: "上", down: "下", left: "左", right: "右" })[a.direction] || "下"}滚动${tick}${bad}`;
+      case "screen_move": {
+        const m = r.moved || {};
+        return `🖱 移动鼠标并悬停 (${Math.round(m.x ?? a.x ?? "?")}, ${Math.round(m.y ?? a.y ?? "?")}) ${a.dwell_seconds ?? 1}秒${tick}${bad}`;
+      }
+      case "screen_drag": {
+        const d = r.dragged || {};
+        const from = d.from || [a.x1 ?? "?", a.y1 ?? "?"], to = d.to || [a.x2 ?? "?", a.y2 ?? "?"];
+        return `🖱 拖拽 (${from[0]}, ${from[1]}) → (${to[0]}, ${to[1]})${tick}${bad}`;
+      }
+      case "screen_gesture": {
+        const names = {
+          mission_control: "调度中心", app_expose: "应用窗口（Ctrl+↓）",
+          space_left: "切到左边桌面", space_right: "切到右边桌面",
+          app_list: "应用列表 / 启动台", launchpad: "应用列表 / 启动台", spotlight: "聚焦搜索框",
+          back: "后退", forward: "前进",
+        };
+        const key = String(a.gesture || "").toLowerCase();
+        return `✋ 触控板手势：${names[key] || a.gesture || "?"}${tick}${bad}`;
+      }
+      case "screen_open_app":
+        return `📂 打开应用「${a.name || ""}」${tick}${bad}`;
+      case "screen_wait":
+        return `⏳ 等待 ${a.seconds ?? 1} 秒`;
+      default:
+        return `🔧 工具 ${name}${tick}${bad}`;
+    }
+  }
+
+  function looksLikeActionClaim(text) {
+    const t = String(text || "");
+    if (!t) return false;
+    if (!/(已经|已|好了|完成|搞定|成功|帮你|给你)/.test(t)) return false;
+    return /(点|打开|关闭|退出|切换|输入|滚动|滑动|启动|进入|翻到|切到|回到|全屏|按了|按下|翻页)/.test(t);
+  }
+
+  // ---------------- playback (24k PCM16) ----------------
+  function ensurePlayer() {
+    if (!playerCtx || playerCtx.state === "closed") {
+      playerCtx = new AudioContext({ sampleRate: OUTPUT_RATE });
+      playNextTime = 0;
+    }
+    if (playerCtx.state === "suspended") playerCtx.resume().catch(() => {});
+    return playerCtx;
+  }
+
+  function playPcm(base64) {
+    if (!voiceEnabled) return;
+    if (!base64) return;
+    const bytes = base64ToBytes(base64);
+    if (bytes.length < 2) return;
+    let ctx;
+    try { ctx = ensurePlayer(); } catch (e) { log("audio ctx error: " + e.message); return; }
+    const samples = Math.floor(bytes.length / 2);
+    const buffer = ctx.createBuffer(1, samples, OUTPUT_RATE);
+    const channel = buffer.getChannelData(0);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let i = 0; i < samples; i++) channel[i] = view.getInt16(i * 2, true) / 32768;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    const startAt = Math.max(playNextTime, ctx.currentTime + 0.02);
+    source.start(startAt);
+    playNextTime = startAt + buffer.duration;
+    activeSources.push(source);
+    source.onended = () => { activeSources = activeSources.filter(s => s !== source); };
+  }
+
+  function stopPlayback() {
+    for (const source of activeSources) {
+      try { source.stop(); } catch (_) {}
+    }
+    activeSources = [];
+    playNextTime = 0;
+  }
+
+  // ---------------- events ----------------
+  function handleEvent(msg) {
+    if (!msg || !msg.type) return;
+    if (msg.type === "local.connected") {
+      log("connected upstream, logid=" + (msg.logid || "-"));
+      return;
+    }
+    if (msg.type === "tool.call") {
+      turnToolCalls += 1;
+      currentResponseToolCalls += 1;
+      addSystem(formatToolCall(msg.name, msg.arguments || {}, msg.result || {}));
+      log("tool.call " + msg.name + " " + JSON.stringify(msg.arguments || {}) + " -> " + JSON.stringify(msg.result || {}));
+      return;
+    }
+    if (msg.type === "nudge") {
+      addSystem(`🔁 ${msg.message}`);
+      flashWarning(`🔁 ${msg.message}`);
+      log("auto-nudge: " + (msg.text || msg.message || ""));
+      return;
+    }
+    if (msg.type === "nudge.limit") {
+      addSystem(`⚠️ ${msg.message}`);
+      flashWarning(`⚠️ ${msg.message}`);
+      return;
+    }
+    if (msg.type === "nudge.error") {
+      addSystem("自动重试触发失败：" + (msg.message || "未知错误"));
+      log("nudge.error: " + (msg.message || ""));
+      return;
+    }
+    if (msg.type === "local.error") {
+      const err = new Error(msg.message || "连接出错");
+      err.detail = msg;
+      log("local.error: " + (msg.message || ""));
+      if (callActive) failCall(err);
+      return;
+    }
+    if (msg.type === "local.closed") {
+      log("upstream closed");
+      if (callActive) {
+        addSystem("通话已结束");
+        endCall(false);
+      }
+      return;
+    }
+    if (msg.type !== "upstream") return;
+    handleUpstream(msg.event || {});
+  }
+
+  function handleUpstream(evt) {
+    switch (evt.type) {
+      case "session.created":
+        setStatus("已在通话中 · 聆听中", "listening");
+        log("session.created");
+        break;
+      case "conversation.item.input_audio_transcription.started":
+        currentUserBubble = null;
+        currentAssistantBubble = null;
+        turnToolCalls = 0;
+        currentResponseToolCalls = 0;
+        currentResponseText = "";
+        warnedNoToolThisTurn = false;
+        setStatus("聆听中…", "listening");
+        break;
+      case "conversation.item.input_audio_transcription.delta": {
+        const text = eventText(evt);
+        if (text) ensureUserBubble().textContent = text;
+        scrollMessages();
+        break;
+      }
+      case "conversation.item.input_audio_transcription.completed": {
+        const text = eventText(evt);
+        if (text) ensureUserBubble().textContent = text;
+        setStatus("豆包在想…", "thinking");
+        scrollMessages();
+        break;
+      }
+      case "conversation.item.input_audio_transcription.failed":
+        addSystem("语音识别失败，请再说一次");
+        break;
+      case "response.created":
+        currentAssistantBubble = null;
+        currentResponseToolCalls = 0;
+        currentResponseText = "";
+        setStatus("豆包正在说话…", "speaking");
+        break;
+      case "response.output_audio.started":
+        setStatus("豆包正在说话…", "speaking");
+        break;
+      case "response.output_text.delta": {
+        const t = eventText(evt);
+        currentResponseText += t;
+        appendAssistantText(t);
+        break;
+      }
+      case "response.output_text.done": {
+        // `done` carries the full text again — replace (never append) to avoid duplicates.
+        const full = eventText(evt);
+        const div = ensureAssistantBubble();
+        div.classList.remove("pending");
+        if (full) {
+          div._text = full;
+          div.textContent = full;
+          currentResponseText = full;
+        }
+        scrollMessages();
+        break;
+      }
+      case "response.output_audio.delta": {
+        const audio = evt.audio || evt.delta || "";
+        if (audio) playPcm(audio);
+        break;
+      }
+      case "response.output_audio.done":
+        break;
+      case "response.canceled":
+        stopPlayback();
+        if (currentAssistantBubble && currentAssistantBubble._text) {
+          currentAssistantBubble.classList.remove("pending");
+        }
+        currentAssistantBubble = null;
+        setStatus("聆听中…", "listening");
+        log("response.canceled (被打断)");
+        break;
+      case "response.done": {
+        if (currentAssistantBubble && !currentAssistantBubble._text) currentAssistantBubble.remove();
+        if (turnToolCalls === 0 && !warnedNoToolThisTurn && looksLikeActionClaim(currentResponseText)) {
+          warnedNoToolThisTurn = true;
+          addSystem("⚠️ 这一轮豆包没有实际调用任何工具，只是口头描述，屏幕上不会有变化，请以屏幕实际画面为准。");
+          flashWarning("⚠️ 豆包这一轮没有执行任何操作，只是口头描述！请以屏幕实际画面为准。");
+        }
+        currentAssistantBubble = null;
+        currentUserBubble = null;
+        setStatus("聆听中…", "listening");
+        const usage = evt.response && evt.response.usage;
+        const dur = usage && usage.duration_details;
+        log("response.done" + (dur ? ` vision=${dur.vision_duration_ms || 0}ms audio=${dur.audio_duration_ms || 0}ms` : ""));
+        break;
+      }
+      case "error":
+        log("upstream error: " + JSON.stringify(evt).slice(0, 400));
+        addSystem("豆包返回错误：" + (evt.message || evt.error?.message || evt.code || "未知错误"));
+        break;
+      default:
+        break;
+    }
+  }
+
+  // ---------------- audio capture ----------------
+  function clearInputBuffer() {
+    pcmChunks = [];
+    pcmBuffered = 0;
+  }
+
+  function appendInputAudio(bytes) {
+    if (!bytes || !bytes.length) return;
+    pcmChunks.push(bytes.slice());
+    pcmBuffered += bytes.length;
+    while (pcmBuffered > MAX_BUFFERED_AUDIO_BYTES && pcmChunks.length > 1) {
+      pcmBuffered -= pcmChunks.shift().length;
+    }
+  }
+
+  function takeInputFrame() {
+    if (pcmBuffered < INPUT_FRAME_BYTES) return silenceFrame;
+    const frame = new Uint8Array(INPUT_FRAME_BYTES);
+    let offset = 0;
+    while (offset < INPUT_FRAME_BYTES && pcmChunks.length) {
+      const chunk = pcmChunks[0];
+      const take = Math.min(INPUT_FRAME_BYTES - offset, chunk.length);
+      frame.set(chunk.subarray(0, take), offset);
+      offset += take;
+      pcmBuffered -= take;
+      if (take === chunk.length) pcmChunks.shift();
+      else pcmChunks[0] = chunk.subarray(take);
+    }
+    return frame;
+  }
+
+  function startAudioPipeline() {
+    recorderCtx = new AudioContext();
+    recorderSource = recorderCtx.createMediaStreamSource(audioStream);
+    recorderNode = recorderCtx.createScriptProcessor(4096, 1, 1);
+    recorderNode.onaudioprocess = event => {
+      if (!callActive || micMuted) return;
+      const input = event.inputBuffer.getChannelData(0);
+      appendInputAudio(downsampleToPcm16(input, recorderCtx.sampleRate));
+    };
+    recorderSource.connect(recorderNode);
+    recorderNode.connect(recorderCtx.destination);
+
+    // At most one /api/audio request in flight: if localhost is briefly slow we drop a frame
+    // instead of building an unbounded backlog of POSTs after the call ends.
+    audioPostInFlight = false;
+    audioTimer = setInterval(() => {
+      if (!sessionId || audioPostInFlight) return;
+      const frame = micMuted ? silenceFrame : takeInputFrame();
+      const payload = { session_id: sessionId, audio: bytesToBase64(frame) };
+      const sid = sessionId;
+      audioPostInFlight = true;
+      postJSON("/api/audio", payload)
+        .catch(err => {
+          if (sessionId !== sid) return;
+          if (/session not found|会话已结束/.test(err.message || "")) {
+            addSystem("服务端会话已断开，请重新开始通话");
+            endCall(false);
+          } else {
+            log("audio send failed: " + err.message);
+          }
+        })
+        .finally(() => { audioPostInFlight = false; });
+    }, INPUT_FRAME_MS);
+  }
+
+  function stopAudioPipeline() {
+    clearInterval(audioTimer);
+    audioTimer = null;
+    clearInputBuffer();
+    if (recorderNode) { try { recorderNode.disconnect(); } catch (_) {} }
+    if (recorderSource) { try { recorderSource.disconnect(); } catch (_) {} }
+    if (recorderCtx) recorderCtx.close().catch(() => {});
+    recorderNode = recorderSource = recorderCtx = null;
+  }
+
+  // ---------------- camera / screen frames ----------------
+  const frameCanvas = document.createElement("canvas");
+
+  async function sendSourceFrame() {
+    if (!sessionId || !sourceOn || frameSending || !els.preview.videoWidth || !els.preview.videoHeight) return;
+    frameSending = true;
+    try {
+      const vw = els.preview.videoWidth, vh = els.preview.videoHeight;
+      // Short side <= 720, long side <= 1280, keep the source aspect ratio (no black bars).
+      const scale = Math.min(1280 / Math.max(vw, vh), 720 / Math.min(vw, vh));
+      const cw = Math.max(2, Math.round(vw * scale));
+      const ch = Math.max(2, Math.round(vh * scale));
+      if (frameCanvas.width !== cw || frameCanvas.height !== ch) { frameCanvas.width = cw; frameCanvas.height = ch; }
+      const ctx = frameCanvas.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(els.preview, 0, 0, cw, ch);
+
+      let quality = sourceMode === "screen" ? 0.82 : 0.75;
+      let image = frameCanvas.toDataURL("image/jpeg", quality).split(",")[1];
+      let guard = 0;
+      while (image.length > MAX_IMAGE_B64_CHARS && quality > 0.45 && guard < 4) {
+        quality -= 0.12;
+        guard += 1;
+        image = frameCanvas.toDataURL("image/jpeg", quality).split(",")[1];
+      }
+      await postJSON("/api/image", {
+        session_id: sessionId,
+        image,
+        frame_id: `frame_${++frameSeq}`,
+      });
+    } catch (err) {
+      // Session ending races with an in-flight frame; not worth surfacing to the call log.
+      if (sessionId && !/session not found|会话已结束/.test(err.message || "")) log("image send failed: " + err.message);
+    } finally {
+      frameSending = false;
+    }
+  }
+
+  function syncSourceUi() {
+    const screen = sourceMode === "screen";
+    els.stage.classList.toggle("mode-screen", screen);
+    els.preview.classList.toggle("mirror", !screen);
+    // In screen mode the live capture is intentionally NOT previewed on the page:
+    // otherwise the shared screen would contain a preview of itself (infinite mirror).
+    els.preview.classList.toggle("camera-off", screen || !sourceOn);
+    els.camOffNote.classList.toggle("show", screen || !sourceAvailable || !sourceOn);
+    els.camOffNote.textContent = screen
+      ? (!sourceAvailable
+          ? "屏幕共享不可用"
+          : sourceOn
+            ? "屏幕共享中 · 正在把整块屏幕上传给豆包（2 帧/秒）"
+            : "屏幕画面已暂停上传")
+      : (!sourceAvailable ? "没有摄像头，仅语音通话" : "摄像头已关闭");
+    els.sourceBtn.classList.toggle("off", !sourceOn);
+    els.sourceBtn.disabled = !sourceAvailable;
+    els.sourceLabel.textContent = screen
+      ? (sourceOn ? "共享屏幕中" : "画面已暂停")
+      : (sourceOn ? "摄像头" : "摄像头已关");
+  }
+
+  function startFrameSending() {
+    clearInterval(frameTimer);
+    if (!sourceAvailable) { sourceOn = false; syncSourceUi(); return; }
+    sourceOn = true;
+    frameTimer = setInterval(() => { sendSourceFrame(); }, FRAME_INTERVAL_MS);
+    sendSourceFrame();
+    syncSourceUi();
+  }
+
+  function pauseFrameSending() {
+    sourceOn = false;
+    syncSourceUi();
+  }
+
+  function stopFrameSending() {
+    clearInterval(frameTimer);
+    frameTimer = null;
+    sourceOn = false;
+    frameSending = false;
+  }
+
+  function onSourceEnded() {
+    sourceAvailable = false;
+    sourceOn = false;
+    if (videoStream) {
+      videoStream.getTracks().forEach(t => t.stop());
+      videoStream = null;
+    }
+    els.preview.srcObject = null;
+    syncSourceUi();
+  }
+
+  function syncControlUi() {
+    els.controlBtn.hidden = sourceMode !== "screen";
+    els.controlBtn.classList.toggle("ctrl-on", controlEnabled);
+    els.controlBtn.classList.toggle("off", !controlEnabled);
+    els.controlLabel.textContent = controlEnabled ? "操作：开" : "操作：关";
+    els.controlBtn.title = controlEnabled ? "豆包可以点击/输入，点击暂停" : "豆包操作已暂停，点击开启";
+  }
+
+  function syncVoiceUi() {
+    els.voiceBtn.classList.toggle("off", !voiceEnabled);
+    els.voiceLabel.textContent = voiceEnabled ? "语音：开" : "语音：关";
+  }
+
+  function syncMicUi() {
+    els.micBtn.classList.toggle("off", micMuted);
+    els.micLabel.textContent = micMuted ? "已静音" : "麦克风";
+  }
+
+  // ---------------- timer ----------------
+  function fmtDuration(ms) {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const m = String(Math.floor(total / 60)).padStart(2, "0");
+    const s = String(total % 60).padStart(2, "0");
+    return `${m}:${s}`;
+  }
+
+  // ---------------- start / end call ----------------
+  function fatalMessage(err) {
+    const d = err.detail || {};
+    const lines = [err.message || "启动失败"];
+    if (d.status) lines.push("状态：" + d.status);
+    if (d.logid) lines.push("logid：" + d.logid);
+    if (d.body) lines.push("详情：" + d.body.slice(0, 600));
+    const joined = lines.join("\n");
+    if (/(401|403|Unauthorized|Forbidden|invalid|permission|denied)/i.test(joined) && /X-Api-Key|handshake|Unauthorized/i.test(joined)) {
+      return joined + "\n\n排查：确认 API Key 来自「豆包语音」控制台的 API Key 管理，且与已开通 SeedRealtime 的项目一致。";
+    }
+    return joined;
+  }
+
+  function showStartError(text) {
+    els.startError.hidden = !text;
+    els.startError.textContent = text || "";
+  }
+
+  async function acquireSources() {
+    // 1) microphone is always required
+    audioStream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+
+    // 2) video source: camera or entire screen
+    if (sourceMode === "screen") {
+      if (!navigator.mediaDevices.getDisplayMedia) {
+        throw new Error("当前浏览器不支持屏幕共享（需要 Chrome / Edge / Safari 的 getDisplayMedia）");
+      }
+      try {
+        videoStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: { ideal: 15, max: 30 } },
+          audio: false,
+        });
+      } catch (e) {
+        const msg = e && e.name === "NotAllowedError"
+          ? "没有共享屏幕或没有屏幕录制权限，已取消。请在系统设置 → 隐私与安全性 → 屏幕录制中允许浏览器。"
+          : `屏幕共享失败：${e && e.message ? e.message : e}`;
+        throw new Error(msg);
+      }
+      const track = videoStream.getVideoTracks()[0];
+      const settings = track && track.getSettings ? track.getSettings() : {};
+      if (settings.displaySurface && settings.displaySurface !== "monitor") {
+        videoStream.getTracks().forEach(t => t.stop());
+        videoStream = null;
+        throw new Error("你选择的是窗口或标签页。请重新开始，并在共享弹窗里选择「整个屏幕」，否则点击坐标无法对齐整个屏幕。");
+      }
+      sourceAvailable = true;
+      if (track) track.addEventListener("ended", () => {
+        log("screen share ended by user");
+        if (callActive && sourceMode === "screen") {
+          addSystem("屏幕共享已停止，画面不再上传");
+          onSourceEnded();
+        }
+      });
+    } else {
+      try {
+        videoStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } });
+        sourceAvailable = videoStream.getVideoTracks().length > 0;
+        if (!sourceAvailable) videoStream = null;
+      } catch (_) {
+        videoStream = null;
+        sourceAvailable = false; // degrade to audio-only call
+      }
+    }
+  }
+
+  async function startCall() {
+    showStartError("");
+    const key = els.apiKey.value.trim();
+    if (!key) {
+      const cfg = await fetch("/api/config").then(r => r.json()).catch(() => ({}));
+      if (!cfg.has_env_key) {
+        showStartError("请先填写 API Key，或把 Key 写进 .env（VOLC_API_KEY=...）。");
+        els.apiKey.focus();
+        return;
+      }
+    }
+    els.startBtn.disabled = true;
+    els.startBtn.textContent = sourceMode === "screen" ? "正在请求麦克风和屏幕共享…" : "正在请求摄像头和麦克风权限…";
+    try {
+      await acquireSources();
+
+      if (videoStream) {
+        els.preview.srcObject = videoStream;
+        els.preview.classList.remove("camera-off");
+        await els.preview.play().catch(() => {});
+      } else {
+        els.preview.srcObject = null;
+      }
+
+      els.startBtn.textContent = "正在连接豆包…";
+      const started = await postJSON("/api/start", { api_key: key, mode: sourceMode });
+      sessionId = started.session_id;
+      callActive = true;
+      if (key) localStorage.setItem(KEY_STORAGE, key);
+      if (started.control) appConfig = { ...(appConfig || {}), control: started.control };
+
+      document.body.classList.add("in-call");
+      if (els.warnBanner) els.warnBanner.hidden = true;
+      els.messages.innerHTML = "";
+      els.log.textContent = "";
+      currentUserBubble = currentAssistantBubble = null;
+      turnToolCalls = 0;
+      currentResponseToolCalls = 0;
+      currentResponseText = "";
+      warnedNoToolThisTurn = false;
+      micMuted = false;
+      controlEnabled = true;
+      els.connInfo.textContent = sourceMode === "screen"
+        ? "屏幕模式 · 模型 1.3.0.0 · 可调用鼠标键盘工具"
+        : "模型 1.3.0.0 · 16k 上行 / 24k 下行";
+      syncMicUi();
+      syncControlUi();
+      syncVoiceUi();
+      setStatus("等待接通…", "thinking");
+
+      if (sourceMode === "screen") {
+        const c = started.control || (appConfig && appConfig.control);
+        if (c && c.available && c.trusted) {
+          addSystem("屏幕控制已接通：豆包能看到屏幕并操作鼠标键盘。对话显示在屏幕顶部的悬浮窗里，此网页可最小化（不要关闭标签页）。");
+        } else {
+          addSystem("屏幕控制已接通，但鼠标键盘控制未就绪（缺少辅助功能权限），豆包只能看和说，不能操作。");
+        }
+      } else {
+        addSystem(sourceAvailable
+          ? "正在接通豆包视频通话（麦克风 + 摄像头）…"
+          : "没有可用的摄像头，已降级为纯语音通话…");
+      }
+
+      eventSource = new EventSource(`/api/events?session_id=${encodeURIComponent(sessionId)}`);
+      eventSource.onmessage = e => {
+        try { handleEvent(JSON.parse(e.data)); } catch (err) { log("event parse error: " + err.message); }
+      };
+      eventSource.onerror = () => {};
+
+      startAudioPipeline();
+      startFrameSending();
+      callStartedAt = Date.now();
+      els.timer.textContent = "00:00";
+      timerId = setInterval(() => { els.timer.textContent = fmtDuration(Date.now() - callStartedAt); }, 500);
+    } catch (err) {
+      const msg = fatalMessage(err);
+      stopTracksAndTimers();
+      if (document.body.classList.contains("in-call")) {
+        addSystem("接通失败：" + msg.split("\n")[0]);
+        failCall(err);
+      } else {
+        showStartError(msg);
+      }
+    } finally {
+      els.startBtn.disabled = false;
+      els.startBtn.textContent = sourceMode === "screen" ? "开始屏幕通话" : "开始视频通话";
+    }
+  }
+
+  function stopTracksAndTimers() {
+    stopFrameSending();
+    stopAudioPipeline();
+    clearInterval(timerId);
+    timerId = null;
+    if (audioStream) {
+      audioStream.getTracks().forEach(t => t.stop());
+      audioStream = null;
+    }
+    if (videoStream) {
+      videoStream.getTracks().forEach(t => t.stop());
+      videoStream = null;
+    }
+    els.preview.srcObject = null;
+    sourceAvailable = false;
+  }
+
+  async function endCall(sendClose = true) {
+    const sid = sessionId;
+    callActive = false;
+    sessionId = null;
+    stopPlayback();
+    if (playerCtx) { playerCtx.close().catch(() => {}); playerCtx = null; }
+    stopTracksAndTimers();
+    if (eventSource) { eventSource.close(); eventSource = null; }
+    if (sendClose && sid) {
+      fetch("/api/close", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sid }),
+      }).catch(() => {});
+    }
+    document.body.classList.remove("in-call");
+    if (els.warnBanner) els.warnBanner.hidden = true;
+    showStartError("");
+  }
+
+  function failCall(err) {
+    const msg = fatalMessage(err);
+    setStatus("连接失败", "bad");
+    addSystem("连接失败：" + msg.split("\n")[0]);
+    endCall(true);
+    showStartError(msg);
+  }
+
+  // ---------------- wiring ----------------
+  els.apiKey.value = localStorage.getItem(KEY_STORAGE) || "";
+  els.apiKey.addEventListener("input", () => {
+    if (els.apiKey.value.trim()) localStorage.setItem(KEY_STORAGE, els.apiKey.value.trim());
+  });
+  els.toggleKey.addEventListener("click", () => {
+    const show = els.apiKey.type === "password";
+    els.apiKey.type = show ? "text" : "password";
+    els.toggleKey.textContent = show ? "隐藏" : "显示";
+  });
+  document.querySelectorAll(".mode-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (callActive) return;
+      sourceMode = btn.dataset.mode === "screen" ? "screen" : "camera";
+      localStorage.setItem(MODE_STORAGE, sourceMode);
+      renderModeUi();
+    });
+  });
+  els.startBtn.addEventListener("click", startCall);
+  els.hangupBtn.addEventListener("click", () => endCall(true));
+
+  els.micBtn.addEventListener("click", () => {
+    if (!callActive) return;
+    micMuted = !micMuted;
+    clearInputBuffer();
+    syncMicUi();
+    log(micMuted ? "麦克风已静音（继续发送静音帧保活）" : "麦克风已恢复");
+  });
+
+  els.sourceBtn.addEventListener("click", () => {
+    if (!callActive || !sourceAvailable) return;
+    if (sourceOn) {
+      pauseFrameSending();
+      log("画面上传已暂停");
+    } else {
+      startFrameSending();
+      log(sourceMode === "screen" ? "屏幕画面上传已恢复（2 FPS）" : "摄像头画面上传已恢复（2 FPS）");
+    }
+  });
+
+  els.voiceBtn.addEventListener("click", () => {
+    voiceEnabled = !voiceEnabled;
+    localStorage.setItem("doubao_voice_enabled", voiceEnabled ? "1" : "0");
+    if (!voiceEnabled) stopPlayback();
+    syncVoiceUi();
+    log(voiceEnabled ? "豆包语音播报：开启" : "豆包语音播报：关闭（只看字幕/悬浮窗）");
+  });
+
+  els.controlBtn.addEventListener("click", async () => {
+    if (!callActive || sourceMode !== "screen" || !sessionId) return;
+    const next = !controlEnabled;
+    try {
+      await postJSON("/api/control", { session_id: sessionId, enabled: next });
+      controlEnabled = next;
+      syncControlUi();
+      log(controlEnabled ? "豆包鼠标键盘控制：开启" : "豆包鼠标键盘控制：暂停");
+      addSystem(controlEnabled ? "已允许豆包操作鼠标键盘" : "已暂停豆包操作鼠标键盘，它现在只能看和说");
+    } catch (err) {
+      addSystem("切换控制失败：" + err.message);
+    }
+  });
+
+  renderModeUi();
+  loadConfig();
+
+  window.addEventListener("beforeunload", () => {
+    if (sessionId) {
+      navigator.sendBeacon("/api/close", new Blob([JSON.stringify({ session_id: sessionId })], { type: "application/json" }));
+    }
+  });
+})();
+</script>
+</body>
+</html>
