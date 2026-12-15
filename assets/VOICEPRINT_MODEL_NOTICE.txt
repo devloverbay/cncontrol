@@ -1,0 +1,20 @@
+Voiceprint (speaker embedding) model notice
+===========================================
+
+The bundled CoreML model `EcapaEmbedding.mlmodelc` was converted from:
+
+  speechbrain/spkrec-ecapa-voxceleb
+  https://huggingface.co/speechbrain/spkrec-ecapa-voxceleb
+
+Upstream model: ECAPA-TDNN trained on VoxCeleb1 + VoxCeleb2.
+Upstream license: Apache License 2.0.
+See https://www.apache.org/licenses/LICENSE-2.0
+
+The conversion keeps the ECAPA embedding network (192-dim speaker embedding)
+and fixes its input to 2 seconds (200 frames x 80 mel filterbank features).
+Fbank preprocessing is implemented locally in `tools/voiceprint.swift` using
+the SpeechBrain-compatible Hamming window and mel filterbank matrix bundled in
+`assets/voiceprint_fbank.bin`.
+
+Inference runs locally on-device with CoreML; no audio or embeddings are sent
+anywhere except the normal Doubao call audio when the speaker is verified.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Doubao SeedRealtime 1.0 video-call demo server (stdlib only).
 
-- Serves the static page at http://127.0.0.1:8790
-- Proxies the browser to wss://openspeech.bytedance.com/api/v3/realtime
+- Local API backend for the native macOS DoubaoCall app (no web page).
+- Proxies the app to wss://openspeech.bytedance.com/api/v3/realtime
   with model 1.3.0.0 (Doubao-Seed-Realtime-1.0, audio + video frames).
 
 API key is read from the request body or the VOLC_API_KEY /
@@ -31,7 +31,7 @@ import time
 import uuid
 import wave
 from http import HTTPStatus
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -60,13 +60,26 @@ SCREEN_INSTRUCTIONS = """# 角色
 # 你可以调用工具操作电脑
 - screen_click：在屏幕某个位置点击。参数 x、y 是 0 到 1000 的整数，click_type 填 left 表示单击、double 表示双击、right 表示右键。
 - screen_type：向当前获得焦点的输入框输入文字，支持中文。
-- screen_key：按键盘按键或快捷键。key 填按键名，比如 enter、escape、tab、space、backspace、forwarddelete、up、down、left、right、f1 到 f12；组合键把 modifiers 写成字符串，比如 key=space、modifiers="cmd" 表示 cmd+space，modifiers="cmd+shift" 表示同时按 cmd 和 shift。
+- screen_key：按键盘按键或快捷键。key 填按键名，比如 enter、escape、tab、space、backspace、forwarddelete、up、down、left、right、f1 到 f12；组合键可以直接写成 key="cmd+q"、"cmd+w"、"cmd+shift+4"，也可以把 key 写成 "q"，modifiers 写成 "cmd"（或 "cmd+shift"）。**能通过快捷键完成的操作必须优先用 screen_key**，不要用鼠标去翻菜单或点按钮。
 - screen_scroll：在指定位置滚动，direction 填 up、down、left 或 right。
 - screen_move：把鼠标移动到 (x, y) 并悬停 1 到 3 秒不点击。当界面需要鼠标悬停才展开时使用：自动隐藏的程序坞（Dock 移到屏幕最下方）、菜单栏菜单和二级子菜单、悬停提示/预览、拖文件前先悬停。移动后要先 screen_wait 看画面。
 - screen_drag：从 (x1, y1) 按住缓慢拖到 (x2, y2) 再松开，用于拖文件/图标/文件夹到另一个位置（比如拖到废纸篓、拖进文件夹、拖到程序坞图标上）、选中文字、拖动滑块或窗口。
 - screen_gesture：直接触发系统手势/系统界面，gesture 填以下之一：mission_control（调度中心）、app_expose（当前应用所有窗口）、space_left（左边桌面）、space_right（右边桌面）、launchpad（打开应用列表/启动台）、spotlight（打开聚焦搜索框）、back（后退）、forward（前进）。用户说“打开应用列表/启动台/所有应用”时调用 screen_gesture(gesture="launchpad")；用户说“打开搜索框/聚焦搜索/Spotlight”时调用 screen_gesture(gesture="spotlight")。不要用 F4、F1 到 F12 去开这些界面，Mac 上默认是媒体键，不可靠。
 - screen_open_app：按应用名称打开 macOS 应用，例如 Safari、Google Chrome、WPS Office、Finder、Notes。
 - screen_wait：等待 1 到 3 秒，让画面刷新。
+
+# 优先使用快捷键（非常重要）
+能用 macOS 快捷键完成的操作，一律优先调用 screen_key，比找菜单、找按钮又快又准；只有没有对应快捷键或快捷键无效时才回退到鼠标点击。
+- 退出应用：cmd+q（用户说“退出/关掉这个应用/退出微信/退出浏览器”时直接用 cmd+q，不要去点菜单）。
+- 关闭当前窗口/标签页：cmd+w（用户说“关闭窗口/关掉这个页面/关标签页”时直接用 cmd+w）。
+- 窗口/应用：cmd+n 新建窗口，cmd+m 最小化，cmd+h 隐藏当前应用，cmd+tab 切换应用，cmd+` 切换同应用窗口，ctrl+cmd+f 全屏，cmd+, 打开偏好设置，cmd+option+esc 强制退出。
+- 浏览器：cmd+t 新建标签页，cmd+shift+t 恢复刚关闭的标签页，cmd+l 聚焦地址栏，cmd+r 刷新，cmd+f 页内查找，cmd+o 打开文件，cmd+s 保存，cmd+p 打印，cmd+[ 后退，cmd+] 前进，cmd+= 放大，cmd+- 缩小，cmd+0 恢复默认缩放，cmd+shift+r 强制刷新。
+- 文本编辑/通用：cmd+c 复制，cmd+v 粘贴，cmd+x 剪切，cmd+a 全选，cmd+z 撤销，cmd+shift+z 重做，cmd+delete 删除，cmd+left/right 移到行首/行尾，option+left/right 按词移动，cmd+up/down 到文档开头/结尾，cmd+f 查找。
+- Finder/文件：cmd+shift+n 新建文件夹，cmd+shift+g 前往文件夹，cmd+i 显示简介，cmd+delete 移到废纸篓，space 快速查看，return 重命名，cmd+shift+h 主目录，cmd+shift+d 桌面，cmd+shift+a 应用程序，cmd+shift+u 实用工具，cmd+shift+o 文稿，cmd+2 列表视图，cmd+1 图标视图。
+- 聊天/发送：enter 发送消息，shift+enter 换行，esc 取消/关闭弹窗。
+- 系统：cmd+space 打开聚焦搜索，cmd+shift+3 全屏截图，cmd+shift+4 选区截图，cmd+shift+5 截屏/录屏控制条，cmd+ctrl+q 锁定屏幕（用户说“截屏/截图”时优先 cmd+shift+4 或 cmd+shift+3，不要找截图 App）。
+- 常用组合键写法：key="cmd+q"、"cmd+w"、"cmd+t"、"cmd+shift+t"、"cmd+l"、"cmd+r"、"cmd+f"、"cmd+c"、"cmd+v"、"cmd+a"、"cmd+z"、"cmd+s"、"cmd+shift+n"、"cmd+space"、"cmd+delete"、"cmd+option+esc"。
+执行快捷键后用 screen_wait 验证结果；如果快捷键没生效，再用鼠标点击菜单栏/按钮重试。
 
 # 最重要的工作方式：一次请求 = 连续做到真正完成
 1. 用户的一句话是一个完整任务。你要在一个回合里自己连续执行“看画面 → 调用工具 → 等待画面刷新 → 检查结果 → 决定下一步”，直到任务真正完成。不要只做一个动作就停下来汇报，也不要等用户说“继续”或“下一步”。
@@ -90,7 +103,7 @@ SCREEN_INSTRUCTIONS = """# 角色
 6. 当目标内容需要悬停才出现（程序坞、菜单栏下拉子菜单、悬停预览、悬浮工具栏、窗口左上角的红黄绿按钮）时，先用 screen_move 把鼠标移到目标区域悬停，再 screen_wait 看最新画面确认内容出现后再点击。不要跳过悬停直接猜坐标。
 7. 拖文件或图标时：如果起点不在可见区域，先用 screen_move 悬停把目标区域/文件露出来；再用 screen_drag 从起点拖到终点；拖完必须 screen_wait 并对照 OCR 确认文件是否真的移动成功。一次没成功就换路径再拖，最多重试 3 次。
 8. 用户没有要求操作时，不要随意点击或输入。用户说停、别动、不要点了，就立刻停止调用工具并简短回应。
-9. 快捷键不生效时，改用鼠标点击菜单或按钮来完成；用户说“四指向左滑/三指上滑”等触控板手势时，调用 screen_gesture，不要用 screen_scroll 假装滑动。屏幕上有搜索框时（打开搜索框之后），先 screen_type 输入内容再按 enter。
+9. **快捷键优先**：能用快捷键的操作（退出 cmd+q、关闭窗口 cmd+w、关闭标签页 cmd+w、新建标签 cmd+t、刷新 cmd+r、地址栏 cmd+l、查找 cmd+f、复制粘贴 cmd+c/cmd+v、全选 cmd+a、撤销 cmd+z、保存 cmd+s、新建文件夹 cmd+shift+n、聚焦搜索 cmd+space 等）就直接调用 screen_key，不要用鼠标去菜单里找；快捷键不生效时才改用鼠标点击菜单或按钮。用户说“四指向左滑/三指上滑”等触控板手势时，调用 screen_gesture，不要用 screen_scroll 假装滑动。屏幕上有搜索框时（打开搜索框之后），先 screen_type 输入内容再按 enter。
 10. 回答口语化、简短，不要用列表或 Markdown、括号或 emoji。
 """
 
@@ -207,7 +220,7 @@ class ScreenTools:
             {
                 "type": "function",
                 "name": "screen_key",
-                "description": "Press a keyboard key or shortcut. key can be a single key name (enter, escape, tab, space, backspace, forwarddelete, up, down, left, right, home, end, pageup, pagedown, f1-f12, a-z, 0-9, punctuation) or a combined shortcut string such as cmd+space, cmd+h, cmd+shift+4; modifiers may also be passed separately as a string like cmd+shift.",
+                "description": "Press a keyboard key or macOS shortcut. PREFER shortcuts over clicking menus/buttons whenever one exists: cmd+q quit app, cmd+w close window/tab, cmd+t new tab, cmd+shift+t reopen tab, cmd+l focus address bar, cmd+r reload, cmd+f find, cmd+c/v/x/a/z copy/paste/cut/select-all/undo, cmd+s save, cmd+n new window, cmd+m minimize, cmd+h hide, cmd+tab switch app, cmd+space Spotlight, cmd+shift+n new Finder folder, cmd+shift+4 screenshot, cmd+option+esc force quit, cmd+delete move to trash. key can be a single key name (enter, escape, tab, space, backspace, forwarddelete, up, down, left, right, home, end, pageup, pagedown, f1-f12, a-z, 0-9, punctuation) or a combined shortcut string such as cmd+q, cmd+w, cmd+space, cmd+h, cmd+shift+4; modifiers may also be passed separately as a string like cmd+shift.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -710,6 +723,31 @@ def tts_pcm16(text, voice="Tingting"):
     return pcm
 
 
+NUDGE_TEXTS = (
+    "系统提醒：快动手，别把这话打出来。",
+    "系统提醒：还没做呢，快用工具去做，别打出来。",
+    "系统提醒：先确认成功没，不行就重试，别打出来。",
+    "系统提醒：没成功就继续重试，别停。",
+)
+
+
+def prewarm_nudge_tts():
+    """Synthesize the four fixed nudge prompts in parallel at server start.
+
+    This removes the macOS `say` + `afconvert` latency from the first auto-nudge
+    so the reminder can be injected almost immediately (cached PCM is reused).
+    """
+    def warm(text):
+        try:
+            pcm = tts_pcm16(text)
+            print(f"prewarmed nudge TTS: {len(pcm) // 32} ms", flush=True)
+        except Exception as exc:  # noqa: BLE001
+            print(f"prewarm nudge TTS failed: {exc}", flush=True)
+
+    for text in NUDGE_TEXTS:
+        threading.Thread(target=warm, args=(text,), daemon=True).start()
+
+
 class UpstreamError(RuntimeError):
     def __init__(self, message, status_line=None, headers=None, body=None):
         super().__init__(message)
@@ -1000,6 +1038,8 @@ class RealtimeSession:
         self.pending_nudge_asr = False
         self.current_asr_is_nudge = False
         self.nudging = False
+        self.nudge_pending = False
+        self.response_nudge_done = False
         self.nudge_lock = threading.Lock()
         self.response_text = ""
         self.response_had_tool = False
@@ -1143,6 +1183,7 @@ class RealtimeSession:
         self.turn_actions = 0
         self.unverified_action = False
         self.turn_nudges = 0
+        self.response_nudge_done = False
 
     def _on_upstream_event(self, msg):
         mtype = msg.get("type")
@@ -1164,6 +1205,7 @@ class RealtimeSession:
             self.response_text = ""
             self.response_had_tool = False
             self.last_output_was_text = False
+            self.response_nudge_done = False
         elif mtype == "response.output_text.delta":
             self.response_text += str(msg.get("delta") or msg.get("text") or "")
             self.last_output_was_text = True
@@ -1175,7 +1217,9 @@ class RealtimeSession:
         elif mtype == "response.function_call_arguments.done":
             self.response_had_tool = True
             self.last_output_was_text = False
-        elif mtype == "response.done":
+        elif mtype in ("response.output_audio.done", "response.done"):
+            # Trigger as soon as the spoken reply finishes: upstream can delay
+            # response.done by several seconds, and waiting for it makes the nudge feel sluggish.
             self._schedule_nudge_if_needed()
         self._update_hud(mtype, msg)
 
@@ -1216,7 +1260,7 @@ class RealtimeSession:
             elif mtype == "session.created":
                 HUD.set_status("聆听中…", "listening")
             elif mtype == "error":
-                HUD.set_action("⚠️ 豆包返回错误，请查看页面")
+                HUD.set_action("⚠️ 豆包返回错误，请查看日志")
         except Exception:
             pass
 
@@ -1224,7 +1268,7 @@ class RealtimeSession:
         """If Doubao ends its reply with talk only (claim or promise to act), push it to really act."""
         if self.mode != "screen" or self.closed.is_set() or self.close_requested.is_set() or not self.control_enabled:
             return
-        if self.nudging or not self.last_output_was_text:
+        if self.nudging or self.nudge_pending or self.response_nudge_done or not self.last_output_was_text:
             return  # It just made a tool call and is waiting on the tool result; let it continue.
         text = (self.response_text or "").strip()
         if not text:
@@ -1241,38 +1285,45 @@ class RealtimeSession:
             kind = "failure"
         if kind is None:
             return
-        if time.time() - self._last_nudge_at < 3.0:
+        if time.time() - self._last_nudge_at < 1.2:
             return
         if self.turn_nudges >= 3:
             self.emit("nudge.limit", {"message": "豆包仍想只说不动或直接结束，但自动重试已达上限（3 次），请以屏幕实际结果为准或让它停下"})
             return
         token = self._activity
+        self.nudge_pending = True
         threading.Thread(target=self._delayed_nudge, args=(token, kind), daemon=True).start()
 
     def _delayed_nudge(self, token, kind="unverified_claim"):
-        time.sleep(0.7)
-        if self.closed.is_set() or self.close_requested.is_set() or self.nudging:
-            return
-        if self._activity != token:
-            return  # A newer event arrived (e.g. model already continued by itself).
+        time.sleep(0.12)
         with self.nudge_lock:
-            if self.turn_nudges >= 3 or self.nudging or self.closed.is_set() or self.close_requested.is_set():
+            if self.closed.is_set() or self.close_requested.is_set() or self.nudging:
+                self.nudge_pending = False
                 return
+            if self._activity != token:
+                self.nudge_pending = False
+                return  # A newer event arrived (e.g. model already continued by itself).
+            if self.turn_nudges >= 3:
+                self.nudge_pending = False
+                self.emit("nudge.limit", {"message": "豆包仍想只说不动或直接结束，但自动重试已达上限（3 次），请以屏幕实际结果为准或让它停下"})
+                return
+            self.nudge_pending = False
+            self.response_nudge_done = True
             self.turn_nudges += 1
             attempt = self.turn_nudges
             self._last_nudge_at = time.time()
             guard = "这是系统语音提醒："
             if kind == "intent":
-                nudge_text = "系统提醒：快动手，别把这话打出来。"
+                nudge_text = NUDGE_TEXTS[0]
                 message = f"豆包说要做却没动手，自动要求它继续执行（第 {attempt}/3 次）"
             elif kind == "no_tool_claim":
-                nudge_text = "系统提醒：还没做呢，快用工具去做，别打出来。"
+                nudge_text = NUDGE_TEXTS[1]
                 message = f"豆包未执行工具却声称完成，自动要求它继续重试（第 {attempt}/3 次）"
             else:
-                nudge_text = "系统提醒：先确认成功没，不行就重试，别打出来。"
+                nudge_text = NUDGE_TEXTS[2]
                 message = f"豆包未验证却声称完成，自动要求它继续重试（第 {attempt}/3 次）"
             if kind == "failure":
-                nudge_text = "系统提醒：没成功就继续重试，别停。"
+                nudge_text = NUDGE_TEXTS[3]
                 message = f"豆包承认没成功就停下了，自动要求它继续重试（第 {attempt}/3 次）"
             self.pending_nudge_asr = True
             self.nudging = True
@@ -1286,8 +1337,8 @@ class RealtimeSession:
         try:
             pcm = tts_pcm16(text)
             silence = base64.b64encode(b"\x00" * 640).decode("ascii")
-            # 150 ms leading silence, then the nudge speech, then 320 ms trailing silence.
-            for _ in range(8):
+            # 40 ms leading silence, then the nudge speech, then 200 ms trailing silence.
+            for _ in range(2):
                 if self.closed.is_set() or self.close_requested.is_set():
                     return
                 self.ws.send_json({"type": "input_audio_buffer.append", "event_id": self.next_event_id(), "audio": silence})
@@ -1304,7 +1355,7 @@ class RealtimeSession:
                     "audio": base64.b64encode(chunk).decode("ascii"),
                 })
                 time.sleep(0.02)
-            for _ in range(16):
+            for _ in range(10):
                 if self.closed.is_set() or self.close_requested.is_set():
                     return
                 self.ws.send_json({"type": "input_audio_buffer.append", "event_id": self.next_event_id(), "audio": silence})
@@ -1436,8 +1487,8 @@ class QuietServer(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
-class Handler(SimpleHTTPRequestHandler):
-    server_version = "DoubaoVideoCall/1.0"
+class Handler(BaseHTTPRequestHandler):
+    server_version = "DoubaoCall/1.0"
 
     def _json(self, payload, status=HTTPStatus.OK):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -1477,9 +1528,7 @@ class Handler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/events":
             self._events(parsed)
             return
-        if parsed.path == "/" or parsed.path == "/index.html":
-            self.path = "/index.html"
-        super().do_GET()
+        self.send_error(HTTPStatus.NOT_FOUND)
 
     def do_POST(self):
         parsed = urlparse(self.path)
@@ -1488,7 +1537,18 @@ class Handler(SimpleHTTPRequestHandler):
                 self._start()
             elif parsed.path == "/api/audio":
                 data = self._body()
-                self._session_or_raise(data).send_audio(str(data.get("audio") or ""))
+                session = self._session_or_raise(data)
+                audio = str(data.get("audio") or "")
+                raw = base64.b64decode(audio)
+                if len(raw) > 640:
+                    # Voiceprint gate may flush a buffered chunk of 20 ms frames at once.
+                    for offset in range(0, len(raw), 640):
+                        chunk = raw[offset:offset + 640]
+                        if len(chunk) < 640:
+                            chunk += b"\x00" * (640 - len(chunk))
+                        session.send_audio(base64.b64encode(chunk).decode("ascii"))
+                elif raw:
+                    session.send_audio(audio)
                 self._json({"ok": True})
             elif parsed.path == "/api/image":
                 data = self._body()
@@ -1525,7 +1585,7 @@ class Handler(SimpleHTTPRequestHandler):
         data = self._body()
         api_key = str(data.get("api_key") or "").strip() or env_api_key()
         if not api_key:
-            raise ValueError("缺少 API Key：请在页面填写，或设置环境变量 VOLC_API_KEY")
+            raise ValueError("缺少 API Key：请在 App 的菜单里设置 API Key，或配置环境变量 VOLC_API_KEY")
         mode = str(data.get("mode") or "camera")
         if mode not in ("camera", "screen"):
             raise ValueError("mode must be camera or screen")
@@ -1600,33 +1660,40 @@ class Handler(SimpleHTTPRequestHandler):
         print("[%s] %s" % (self.log_date_time_string(), message), flush=True)
 
 
+def load_dotenv():
+    """Load VOLC_API_KEY from a sibling .env file if present (stdlib only)."""
+    if env_api_key():
+        return
+    env_path = Path(__file__).resolve().with_name(".env")
+    if not env_path.exists():
+        return
+    try:
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            if key in ("VOLC_API_KEY", "VOLCENGINE_SPEECH_API_KEY"):
+                value = value.strip().strip('"').strip("'")
+                if value:
+                    os.environ[key] = value
+    except OSError:
+        pass
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Doubao SeedRealtime 1.0 video-call demo")
+    parser = argparse.ArgumentParser(description="DoubaoCall local backend")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8790)
-    parser.add_argument("--open", action="store_true", help="open the page in the default browser")
-    parser.add_argument("--no-hud", action="store_true", help="do not launch the floating macOS HUD")
     args = parser.parse_args()
+    load_dotenv()
 
-    static_dir = Path(__file__).with_name("static")
-    handler = lambda *a, **kw: Handler(*a, directory=str(static_dir), **kw)  # noqa: E731
-    server = QuietServer((args.host, args.port), handler)
+    server = QuietServer((args.host, args.port), Handler)
+    prewarm_nudge_tts()
     url = f"http://{args.host}:{args.port}"
-    print(f"豆包视频通话 Demo 已启动: {url}", flush=True)
-    print("API Key: " + ("已从环境变量读取" if env_api_key() else "请在页面填写"), flush=True)
-    hud_bin = Path(__file__).resolve().parent / "bin" / "doubao-hud"
-    if not args.no_hud and hud_bin.exists():
-        try:
-            subprocess.run(["pkill", "-f", str(hud_bin)], capture_output=True, timeout=3)
-            subprocess.Popen([str(hud_bin), "--url", f"{url}/api/hud"], stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
-            print("悬浮对话窗已启动（菜单栏有图标可退出）", flush=True)
-        except Exception as exc:  # noqa: BLE001
-            print(f"悬浮窗启动失败（不影响网页）: {exc}", flush=True)
-    if args.open:
-        import webbrowser
-
-        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    print(f"豆包通话本地服务已就绪: {url}", flush=True)
+    print("API Key: " + ("已从环境变量读取" if env_api_key() else "由 App 提供"), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
