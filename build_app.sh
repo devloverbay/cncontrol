@@ -16,6 +16,7 @@ swiftc -O -swift-version 5 -parse-as-library \
   tools/app.swift \
   tools/voiceprint.swift \
   tools/audio_io.swift \
+  tools/hud_ui.swift \
   -o "$APP/Contents/MacOS/cncontrol" \
   -framework AppKit \
   -framework AVFoundation \
@@ -26,7 +27,8 @@ swiftc -O -swift-version 5 -parse-as-library \
   -framework UniformTypeIdentifiers \
   -framework CoreML \
   -framework Accelerate \
-  -framework AudioToolbox
+  -framework AudioToolbox \
+  -framework SwiftUI
 
 if [[ ! -x bin/skyctl ]] || [[ tools/skyctl.swift -nt bin/skyctl ]]; then
   echo "==> Building skyctl"
@@ -35,6 +37,7 @@ fi
 cp bin/skyctl "$APP/Contents/Resources/bin/skyctl"
 cp server.py "$APP/Contents/Resources/server.py"
 cp assets/voiceprint_fbank.bin "$APP/Contents/Resources/voiceprint_fbank.bin"
+cp assets/readme/logo.png "$APP/Contents/Resources/logo.png"
 if [[ ! -d assets/EcapaEmbedding.mlmodelc ]]; then
   echo "missing assets/EcapaEmbedding.mlmodelc" >&2
   exit 1

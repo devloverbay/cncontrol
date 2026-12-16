@@ -11,6 +11,7 @@
 //   only the enrolled owner's speech is forwarded to cncontrol.
 
 import AppKit
+import SwiftUI
 import AVFoundation
 @preconcurrency import ScreenCaptureKit
 import Security
@@ -474,6 +475,8 @@ final class MediaController {
 
     // --- voiceprint lock ---
     private var voiceprintGate: VoiceprintGate?
+    var onMicLevel: ((Double) -> Void)?
+    private var lastMicLevelAt: TimeInterval = 0
     var onVoiceprintVerifying: (() -> Void)?
     var onVoiceprintVerified: (() -> Void)?
     var onVoiceprintRejected: ((Float) -> Void)?
@@ -522,9 +525,23 @@ final class MediaController {
 
     /// AudioUnit input callback (48 kHz mono float). Box-average 3 samples -> 16 kHz Int16.
     private func handleInput48k(_ samples: UnsafePointer<Float>, count: Int) {
+        var sumSq = 0.0
+        for i in 0..<count {
+            let v = Double(samples[i])
+            sumSq += v * v
+        }
+        let rms = sqrt(sumSq / Double(max(1, count)))
+        let level = min(1.0, max(0.0, pow(max(0.0, rms * 6.5), 0.62)))
+        let now = ProcessInfo.processInfo.systemUptime
+        let shouldReport = now - lastMicLevelAt >= 0.06
+        if shouldReport { lastMicLevelAt = now }
+
         pcmLock.lock()
         if _muted {
             pcmLock.unlock()
+            if shouldReport, let cb = onMicLevel {
+                DispatchQueue.main.async { cb(0) }
+            }
             return
         }
         var out = [Int16]()
@@ -551,6 +568,9 @@ final class MediaController {
             }
         }
         pcmLock.unlock()
+        if shouldReport, let cb = onMicLevel {
+            DispatchQueue.main.async { cb(level) }
+        }
     }
 
     private func takeInputFrame() -> (data: Data, muted: Bool) {
@@ -866,367 +886,16 @@ func hudKindColor(_ kind: String) -> NSColor {
     }
 }
 
-final class OrbView: NSView {
-    var state = HudDisplay()
-    var onHangup: (() -> Void)?
-    private var hovered = false {
-        didSet { needsDisplay = true }
-    }
-    private var timer: Timer?
-    private var phase: CGFloat = 0
-
-    override var isFlipped: Bool { true }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        for area in trackingAreas { removeTrackingArea(area) }
-        addTrackingArea(NSTrackingArea(rect: bounds,
-                                       options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                                       owner: self,
-                                       userInfo: nil))
-    }
-
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .pointingHand)
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        hovered = true
-        toolTip = "点击挂断"
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        hovered = false
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        if bounds.contains(point) { onHangup?() }
-    }
-
-    func startAnimation() {
-        guard timer == nil else { return }
-        let t = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
-            self.phase += CGFloat(1.0 / 30.0 / 1.8)
-            if self.phase > 1000 { self.phase = 0 }
-            self.needsDisplay = true
-        }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
-    }
-
-    func stopAnimation() {
-        timer?.invalidate()
-        timer = nil
-        hovered = false
-    }
-
-    private func roundedFont(size: CGFloat) -> NSFont {
-        let base = NSFont.systemFont(ofSize: size, weight: .bold)
-        if let descriptor = base.fontDescriptor.withDesign(.rounded),
-           let font = NSFont(descriptor: descriptor, size: size) {
-            return font
-        }
-        return base
-    }
-
-    private func symbolImage(_ name: String, pointSize: CGFloat, color: NSColor) -> NSImage? {
-        guard let base = NSImage(systemSymbolName: name, accessibilityDescription: nil) else { return nil }
-        let sizeCfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
-        let colorCfg = NSImage.SymbolConfiguration(paletteColors: [color])
-        return base.withSymbolConfiguration(sizeCfg.applying(colorCfg))
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.clear(bounds)
-
-        let orbSize: CGFloat = 64
-        let cx = bounds.width / 2
-        let cy: CGFloat = 34
-        let orbRect = NSRect(x: cx - orbSize / 2, y: cy - orbSize / 2, width: orbSize, height: orbSize)
-        let kindColor = hudKindColor(state.kind)
-
-        // Breathing pulse rings around the orb while a call is active.
-        if state.active && !hovered {
-            for i in 0..<2 {
-                let t = (phase + CGFloat(i) * 0.5).truncatingRemainder(dividingBy: 1.0)
-                let radius = orbSize / 2 + 2 + t * 13
-                let ringRect = NSRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2)
-                let ring = NSBezierPath(ovalIn: ringRect)
-                kindColor.withAlphaComponent((1 - t) * 0.38).setStroke()
-                ring.lineWidth = 2.2
-                ring.stroke()
-            }
-        }
-
-        // Soft colored glow/shadow.
-        NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowBlurRadius = hovered ? 18 : 15
-        shadow.shadowOffset = NSSize(width: 0, height: -4)
-        shadow.shadowColor = (hovered
-            ? NSColor(calibratedRed: 1.0, green: 0.24, blue: 0.34, alpha: 0.7)
-            : kindColor.withAlphaComponent(0.62))
-        shadow.set()
-        let orbPath = NSBezierPath(ovalIn: orbRect)
-        if hovered {
-            NSColor(calibratedRed: 0.96, green: 0.22, blue: 0.33, alpha: 1).setFill()
-        } else {
-            NSColor(calibratedRed: 0.30, green: 0.46, blue: 1.0, alpha: 1).setFill()
-        }
-        orbPath.fill()
-        NSGraphicsContext.restoreGraphicsState()
-
-        // Rich aurora gradient.
-        let colors: [NSColor] = hovered ? [
-            NSColor(calibratedRed: 1.0, green: 0.62, blue: 0.52, alpha: 1),
-            NSColor(calibratedRed: 0.98, green: 0.24, blue: 0.36, alpha: 1),
-            NSColor(calibratedRed: 0.72, green: 0.07, blue: 0.24, alpha: 1),
-        ] : [
-            NSColor(calibratedRed: 0.44, green: 0.93, blue: 1.0, alpha: 1),
-            NSColor(calibratedRed: 0.28, green: 0.54, blue: 1.0, alpha: 1),
-            NSColor(calibratedRed: 0.47, green: 0.29, blue: 0.96, alpha: 1),
-            NSColor(calibratedRed: 0.87, green: 0.27, blue: 0.86, alpha: 1),
-        ]
-        NSGradient(colors: colors)?.draw(in: orbPath, angle: -55)
-
-        // Glossy highlight.
-        NSGraphicsContext.saveGraphicsState()
-        orbPath.addClip()
-        let glossRect = NSRect(x: orbRect.minX + 6, y: orbRect.minY + 3,
-                               width: orbRect.width - 12, height: orbRect.height * 0.52)
-        if let gloss = NSGradient(starting: NSColor(calibratedWhite: 1, alpha: 0.42),
-                                  ending: NSColor(calibratedWhite: 1, alpha: 0.0)) {
-            gloss.draw(in: NSBezierPath(ovalIn: glossRect), angle: 90)
-        }
-        NSGraphicsContext.restoreGraphicsState()
-
-        // Inner rim.
-        let rim = NSBezierPath(ovalIn: orbRect.insetBy(dx: 0.8, dy: 0.8))
-        NSColor(calibratedWhite: 1, alpha: 0.34).setStroke()
-        rim.lineWidth = 1.1
-        rim.stroke()
-
-        if hovered {
-            if let icon = symbolImage("phone.down.fill", pointSize: 25, color: .white) {
-                let size = icon.size
-                let rect = NSRect(x: orbRect.midX - size.width / 2,
-                                  y: orbRect.midY - size.height / 2,
-                                  width: size.width,
-                                  height: size.height)
-                icon.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
-            } else {
-                let attrs: [NSAttributedString.Key: Any] = [
-                    .font: roundedFont(size: 20), .foregroundColor: NSColor.white,
-                ]
-                let glyph = "断" as NSString
-                let gs = glyph.size(withAttributes: attrs)
-                glyph.draw(at: NSPoint(x: orbRect.midX - gs.width / 2,
-                                       y: orbRect.midY - gs.height / 2 - 1),
-                           withAttributes: attrs)
-            }
-        } else {
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: roundedFont(size: 28), .foregroundColor: NSColor.white,
-            ]
-            let glyph = "C" as NSString
-            let gs = glyph.size(withAttributes: attrs)
-            glyph.draw(at: NSPoint(x: orbRect.midX - gs.width / 2,
-                                   y: orbRect.midY - gs.height / 2 - 1),
-                       withAttributes: attrs)
-        }
-
-        // Small live state dot on the bottom-right edge.
-        if state.active && !hovered {
-            let d: CGFloat = 11
-            let dotRect = NSRect(x: orbRect.maxX - d - 2, y: orbRect.maxY - d - 2, width: d, height: d)
-            NSColor.white.setFill()
-            NSBezierPath(ovalIn: dotRect.insetBy(dx: -2, dy: -2)).fill()
-            kindColor.setFill()
-            NSBezierPath(ovalIn: dotRect).fill()
-        }
-
-        // Hover hint pill.
-        if hovered {
-            let label = "点击挂断" as NSString
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 11.5, weight: .semibold),
-                .foregroundColor: NSColor(calibratedWhite: 1, alpha: 0.96),
-            ]
-            let size = label.size(withAttributes: attrs)
-            let w = ceil(size.width) + 22
-            let h: CGFloat = 21
-            let rect = NSRect(x: (bounds.width - w) / 2, y: 73, width: w, height: h)
-            let path = NSBezierPath(roundedRect: rect, xRadius: h / 2, yRadius: h / 2)
-            NSColor(calibratedRed: 0.48, green: 0.05, blue: 0.15, alpha: 0.92).setFill()
-            path.fill()
-            NSColor(calibratedRed: 1.0, green: 0.55, blue: 0.62, alpha: 0.28).setStroke()
-            path.lineWidth = 0.8
-            path.stroke()
-            label.draw(at: NSPoint(x: rect.minX + 11,
-                                   y: rect.midY - size.height / 2 - 0.5),
-                       withAttributes: attrs)
-        }
-    }
-}
-
-final class BubbleView: NSView {
-    var state = HudDisplay()
-    private let bubbleFont = NSFont.systemFont(ofSize: 15.5, weight: .semibold)
-    private let pillFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
-    private let actionFont = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-    private let bubbleMaxTextWidth: CGFloat = 430
-
-    override var isFlipped: Bool { true }
-
-    private func clippedText(_ text: String, _ limit: Int) -> String {
-        if text.count <= limit { return text }
-        return String(text.prefix(limit)) + "…"
-    }
-
-    private func bubbleMetrics() -> (text: String, textWidth: CGFloat, width: CGFloat, height: CGFloat) {
-        let t = clippedText(state.text.trimmingCharacters(in: .whitespacesAndNewlines), 170)
-        let attrs: [NSAttributedString.Key: Any] = [.font: bubbleFont]
-        let bounding = (t as NSString).boundingRect(
-            with: NSSize(width: bubbleMaxTextWidth, height: 400),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: attrs)
-        let tw = min(bubbleMaxTextWidth, ceil(bounding.width))
-        let th = ceil(bounding.height)
-        return (t, tw, tw + 36, th + 22)
-    }
-
-    func preferredHeight() -> CGFloat {
-        let txt = state.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !txt.isEmpty {
-            let m = bubbleMetrics()
-            return 30 + 10 + m.height + 6
-        }
-        if !state.action.isEmpty {
-            return 30 + 8 + 24 + 8
-        }
-        return 30 + 2
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.clear(bounds)
-
-        // ---- status pill ----
-        var statusTextValue = state.status.isEmpty ? "聆听中…" : state.status
-        if state.active && !state.timerText.isEmpty {
-            statusTextValue += " · \(state.timerText)"
-        }
-        let statusText = statusTextValue as NSString
-        let statusAttrs: [NSAttributedString.Key: Any] = [
-            .font: pillFont,
-            .foregroundColor: NSColor(calibratedWhite: 1.0, alpha: 0.96),
-        ]
-        let stSize = statusText.size(withAttributes: statusAttrs)
-        let dotD: CGFloat = 8
-        let pillH: CGFloat = 30
-        let pillW = ceil(stSize.width) + dotD + 40
-        let pillRect = NSRect(x: (bounds.width - pillW) / 2, y: 0, width: pillW, height: pillH)
-        let pillPath = NSBezierPath(roundedRect: pillRect, xRadius: pillH / 2, yRadius: pillH / 2)
-        NSGraphicsContext.saveGraphicsState()
-        let pShadow = NSShadow()
-        pShadow.shadowBlurRadius = 12
-        pShadow.shadowOffset = NSSize(width: 0, height: -3)
-        pShadow.shadowColor = NSColor(calibratedWhite: 0, alpha: 0.30)
-        pShadow.set()
-        NSColor(calibratedWhite: 0.055, alpha: 0.84).setFill()
-        pillPath.fill()
-        NSGraphicsContext.restoreGraphicsState()
-        NSColor(calibratedWhite: 1.0, alpha: 0.15).setStroke()
-        pillPath.lineWidth = 0.9
-        pillPath.stroke()
-
-        let textX = pillRect.minX + 16
-        statusText.draw(at: NSPoint(x: textX, y: pillRect.midY - stSize.height / 2 - 0.5),
-                        withAttributes: statusAttrs)
-        let dotRect = NSRect(x: textX + stSize.width + 9,
-                             y: pillRect.midY - dotD / 2,
-                             width: dotD, height: dotD)
-        hudKindColor(state.kind).setFill()
-        NSBezierPath(ovalIn: dotRect).fill()
-
-        // ---- subtitle bubble ----
-        let txt = state.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !txt.isEmpty {
-            let m = bubbleMetrics()
-            let bx = (bounds.width - m.width) / 2
-            let by: CGFloat = 40
-            let bubbleRect = NSRect(x: bx, y: by, width: m.width, height: m.height)
-            let bubblePath = NSBezierPath(roundedRect: bubbleRect, xRadius: 18, yRadius: 18)
-            NSGraphicsContext.saveGraphicsState()
-            let bShadow = NSShadow()
-            bShadow.shadowBlurRadius = 16
-            bShadow.shadowOffset = NSSize(width: 0, height: -4)
-            bShadow.shadowColor = NSColor(calibratedWhite: 0, alpha: 0.34)
-            bShadow.set()
-            if state.speaker == "user" {
-                NSColor(calibratedRed: 0.10, green: 0.27, blue: 0.66, alpha: 0.92).setFill()
-            } else {
-                NSColor(calibratedRed: 0.055, green: 0.06, blue: 0.075, alpha: 0.88).setFill()
-            }
-            bubblePath.fill()
-            NSGraphicsContext.restoreGraphicsState()
-            NSColor(calibratedWhite: 1.0, alpha: 0.12).setStroke()
-            bubblePath.lineWidth = 0.9
-            bubblePath.stroke()
-
-            let textColor: NSColor = state.speaker == "user"
-                ? NSColor(calibratedRed: 0.88, green: 0.94, blue: 1.0, alpha: 1)
-                : NSColor(calibratedWhite: 1.0, alpha: 0.97)
-            let attrs: [NSAttributedString.Key: Any] = [.font: bubbleFont, .foregroundColor: textColor]
-            (m.text as NSString).draw(
-                with: NSRect(x: bubbleRect.minX + 18,
-                             y: bubbleRect.minY + 11,
-                             width: m.textWidth + 2,
-                             height: m.height - 14),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: attrs)
-        } else if !state.action.isEmpty {
-            let label = clippedText(state.action, 44) as NSString
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: actionFont,
-                .foregroundColor: NSColor(calibratedWhite: 1.0, alpha: 0.90),
-            ]
-            let asize = label.size(withAttributes: attrs)
-            let w = ceil(asize.width) + 28
-            let h: CGFloat = 24
-            let r = NSRect(x: (bounds.width - w) / 2, y: 38, width: w, height: h)
-            let p = NSBezierPath(roundedRect: r, xRadius: h / 2, yRadius: h / 2)
-            NSGraphicsContext.saveGraphicsState()
-            let aShadow = NSShadow()
-            aShadow.shadowBlurRadius = 9
-            aShadow.shadowOffset = NSSize(width: 0, height: -2)
-            aShadow.shadowColor = NSColor(calibratedWhite: 0, alpha: 0.28)
-            aShadow.set()
-            NSColor(calibratedWhite: 0.055, alpha: 0.68).setFill()
-            p.fill()
-            NSGraphicsContext.restoreGraphicsState()
-            NSColor(calibratedWhite: 1.0, alpha: 0.10).setStroke()
-            p.lineWidth = 0.8
-            p.stroke()
-            label.draw(at: NSPoint(x: r.minX + 14, y: r.midY - asize.height / 2 - 0.5),
-                       withAttributes: attrs)
-        }
-    }
-}
-
 final class FloatingHUD {
-    private let orbView = OrbView()
-    private let bubbleView = BubbleView()
+    let model = HudModel()
+    private var orbHost: NSHostingView<OrbHudView>?
+    private var bubbleHost: NSHostingView<BubbleHudView>?
     private var orbPanel: NSPanel?
     private var bubblePanel: NSPanel?
     var state = HudDisplay()
     private var visible = false
     var onHangup: (() -> Void)? {
-        didSet { orbView.onHangup = onHangup }
+        didSet { model.onHangup = onHangup }
     }
 
     private func makePanel(interactive: Bool, size: NSSize) -> NSPanel {
@@ -1255,17 +924,24 @@ final class FloatingHUD {
     private func ensurePanels() {
         if orbPanel == nil {
             let panel = makePanel(interactive: true, size: NSSize(width: 140, height: 100))
-            orbView.frame = NSRect(x: 0, y: 0, width: 140, height: 100)
-            orbView.autoresizingMask = [.width, .height]
-            orbView.onHangup = onHangup
-            panel.contentView = orbView
+            let host = NSHostingView(rootView: OrbHudView(model: model))
+            host.frame = NSRect(x: 0, y: 0, width: 140, height: 100)
+            host.autoresizingMask = [.width, .height]
+            host.wantsLayer = true
+            host.layer?.backgroundColor = NSColor.clear.cgColor
+            panel.contentView = host
+            orbHost = host
             orbPanel = panel
         }
         if bubblePanel == nil {
             let panel = makePanel(interactive: false, size: NSSize(width: 560, height: 40))
-            bubbleView.frame = NSRect(x: 0, y: 0, width: 560, height: 40)
-            bubbleView.autoresizingMask = [.width, .height]
-            panel.contentView = bubbleView
+            let host = NSHostingView(rootView: BubbleHudView(model: model))
+            host.frame = NSRect(x: 0, y: 0, width: 560, height: 40)
+            host.autoresizingMask = [.width, .height]
+            host.wantsLayer = true
+            host.layer?.backgroundColor = NSColor.clear.cgColor
+            panel.contentView = host
+            bubbleHost = host
             bubblePanel = panel
         }
     }
@@ -1273,23 +949,25 @@ final class FloatingHUD {
     func show() {
         ensurePanels()
         visible = true
-        orbView.state = state
-        bubbleView.state = state
+        model.display = state
+        model.micLevel = 0
+        model.hovered = false
         layout()
         bubblePanel?.orderFrontRegardless()
         orbPanel?.orderFrontRegardless()
-        orbView.startAnimation()
     }
 
     func hide() {
         visible = false
-        orbView.stopAnimation()
+        model.hovered = false
         orbPanel?.orderOut(nil)
         bubblePanel?.orderOut(nil)
         orbPanel?.contentView = nil
         bubblePanel?.contentView = nil
         orbPanel = nil
         bubblePanel = nil
+        orbHost = nil
+        bubbleHost = nil
     }
 
     func apply(_ display: HudDisplay) {
@@ -1298,31 +976,33 @@ final class FloatingHUD {
     }
 
     func refresh() {
+        model.display = state
         guard visible else { return }
-        orbView.state = state
-        bubbleView.state = state
-        orbView.needsDisplay = true
-        bubbleView.needsDisplay = true
         layout()
+    }
+
+    func setMicLevel(_ level: Double) {
+        model.micLevel = level
     }
 
     private func layout() {
         guard visible, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         let orbW: CGFloat = 140
         let orbH: CGFloat = 100
-        let topMargin: CGFloat = 50
+        let topMargin: CGFloat = 44
         let topY = screen.frame.maxY - topMargin
         let orbX = screen.frame.midX - orbW / 2
         orbPanel?.setFrame(NSRect(x: orbX, y: topY - orbH, width: orbW, height: orbH), display: true)
+        orbHost?.frame = NSRect(x: 0, y: 0, width: orbW, height: orbH)
 
         let bubbleW: CGFloat = 560
-        let bubbleH = max(32, bubbleView.preferredHeight())
+        let bubbleH = max(36, HudSizing.preferredHeight(state))
         let bubbleX = screen.frame.midX - bubbleW / 2
         // Keep the status pill tucked right below the orb (screen top + 146).
         let bubbleTop = screen.frame.maxY - 146
         bubblePanel?.setFrame(NSRect(x: bubbleX, y: bubbleTop - bubbleH, width: bubbleW, height: bubbleH),
                               display: true)
-        bubbleView.frame = NSRect(x: 0, y: 0, width: bubbleW, height: bubbleH)
+        bubbleHost?.frame = NSRect(x: 0, y: 0, width: bubbleW, height: bubbleH)
     }
 }
 
@@ -1723,6 +1403,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         media.onVoiceprintRejected = { [weak self] cos in
             AppLog.log(String(format: "voiceprint gate rejected cos=%.3f", cos))
             self?.flashHudAction("🔒 未识别到机主，已静音", duration: 2.5)
+        }
+        media.onMicLevel = { [weak self] level in
+            self?.hud.setMicLevel(level)
         }
         if ProcessInfo.processInfo.environment["CNCONTROL_HUD_PREVIEW"] == "1" {
             hud.apply(HudDisplay(active: true,

@@ -9,7 +9,7 @@ NEED_BUILD=0
 if [[ ! -x "$BIN" ]]; then
   NEED_BUILD=1
 else
-  for f in tools/app.swift tools/voiceprint.swift tools/audio_io.swift server.py bin/skyctl assets/AppIcon.icns assets/voiceprint_fbank.bin assets/EcapaEmbedding.mlmodelc build_app.sh; do
+  for f in tools/app.swift tools/voiceprint.swift tools/audio_io.swift tools/hud_ui.swift server.py bin/skyctl assets/AppIcon.icns assets/voiceprint_fbank.bin assets/EcapaEmbedding.mlmodelc build_app.sh; do
     if [[ -e "$f" && "$f" -nt "$BIN" ]]; then
       NEED_BUILD=1
       break
